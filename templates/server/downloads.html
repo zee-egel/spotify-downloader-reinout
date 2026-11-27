@@ -11,30 +11,43 @@
     <span id="queue-error"></span>
     <button type="button" id="reconnect">Opnieuw verbinden</button>
   </div>
-  <div class="controls">
+  <div class="download-toolbar">
+    <div class="download-filters" id="transfer-status" role="group" aria-label="Downloadstatus filteren" data-value="">
+      <button type="button" data-status="" aria-pressed="true">Alles <span data-count="all">0</span></button>
+      <button type="button" data-status="downloading" aria-pressed="false">Bezig <span data-count="downloading">0</span></button>
+      <button type="button" data-status="queued" aria-pressed="false">Wachtrij <span data-count="queued">0</span></button>
+      <button type="button" data-status="failed" aria-pressed="false">Mislukt <span data-count="failed">0</span></button>
+      <button type="button" data-status="completed" aria-pressed="false">Klaar <span data-count="completed">0</span></button>
+      <button type="button" data-status="unknown" aria-pressed="false">Onbekend <span data-count="unknown">0</span></button>
+    </div>
+    <div class="download-controls">
+    <div class="download-search">
+    <label for="transfer-search">Zoeken</label>
     <input
       id="transfer-search"
       type="search"
       name="search"
       autocomplete="off"
-      placeholder="Downloads zoeken…"
-      aria-label="Downloads zoeken"
+      placeholder="Nummer, artiest, import of bron…"
+      aria-controls="transfer-list"
     />
-    <select id="transfer-status" aria-label="Downloadstatus filteren">
-      <option value="">Alle statussen</option>
-      <option value="downloading">Bezig met downloaden</option>
-      <option value="queued">In de wachtrij</option>
-      <option value="failed">Mislukt</option>
-      <option value="completed">Klaar</option>
-      <option value="unknown">Wachten op status</option>
+    </div>
+    <div>
+    <label for="transfer-import">Import</label>
+    <select id="transfer-import" aria-controls="transfer-list">
+      <option value="">Alle imports</option>
     </select>
-    <select id="transfer-sort" aria-label="Downloads sorteren">
+    </div>
+    <div>
+    <label for="transfer-sort">Sorteren</label>
+    <select id="transfer-sort" aria-controls="transfer-list">
       <option value="status">Actief bovenaan</option>
       <option value="newest">Nieuwste bovenaan</option>
       <option value="progress">Voortgang</option>
       <option value="name">Naam</option>
       <option value="speed">Snelheid</option>
     </select>
+    </div>
     <button
       id="transfer-reverse"
       type="button"
@@ -43,7 +56,20 @@
     >
       Volgorde omkeren
     </button>
+    </div>
+    <div class="download-results">
+      <span id="transfer-results" role="status" aria-live="polite" aria-atomic="true"></span>
+      <button type="button" id="transfer-reset" hidden>Filters wissen</button>
+      <div class="download-pagination" role="group" aria-label="Downloadpagina's">
+        <label for="transfer-page-size">Per pagina</label>
+        <select id="transfer-page-size"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option></select>
+        <button type="button" id="transfer-previous" aria-label="Vorige downloadpagina">←</button>
+        <label for="transfer-page" class="sr-only">Downloadpagina</label>
+        <select id="transfer-page" aria-label="Downloadpagina"></select>
+        <button type="button" id="transfer-next" aria-label="Volgende downloadpagina">→</button>
+      </div>
+    </div>
   </div>
-  <div class="list" id="transfer-list"></div>
-  <button id="more-transfers" type="button" hidden>Meer tonen</button>
+  <div class="download-columns" aria-hidden="true"><span>Nummer / import</span><span>Status / voortgang</span><span>Grootte / snelheid</span></div>
+  <div class="download-list" id="transfer-list" role="region" aria-label="Downloads, scroll om meer te bekijken" tabindex="0"></div>
 </section>

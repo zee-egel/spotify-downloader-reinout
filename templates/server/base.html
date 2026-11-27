@@ -3,10 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f3f5f7" />
     <title>${title}</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon" />
+    <script src="/theme.js"></script>
     <link rel="stylesheet" href="/ui.css" />
   </head>
   <body>
@@ -61,7 +62,14 @@
       </header>
       <div class="workspace">
         <div class="workspace-bar">
-          <span>Muziek downloaden</span>
+          <div class="theme-picker">
+            <label for="theme">Thema</label>
+            <select id="theme">
+              <option value="system">Systeem</option>
+              <option value="light">Licht</option>
+              <option value="dark">Donker</option>
+            </select>
+          </div>
           <span class="connection" id="live-status" role="status"
             >${connection_status}</span
           >

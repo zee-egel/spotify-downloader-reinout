@@ -1,0 +1,23 @@
+<details class="download-row ${kind}" data-key="${key}">
+  <summary>
+    <span class="download-name">
+      <strong title="${name}">${name}</strong>
+      <span class="download-context" title="${context}">${context}</span>
+    </span>
+    <span class="download-status">${badge}${progress}</span>
+    <span class="download-metrics">${size}<span>${speed}</span></span>
+    <span class="download-chevron" aria-hidden="true">⌄</span>
+  </summary>
+  <div class="download-details">
+    <dl>
+      <dt>Bestand</dt><dd>${filename}</dd>
+      <dt>Import</dt><dd>${importName}</dd>
+      <dt>Bron</dt><dd>${source}</dd>
+      <dt>Map</dt><dd>${folder}</dd>
+      <dt>Aangevraagd</dt><dd>${date}</dd>
+      <dt>Status</dt><dd>${state}</dd>
+      ${error}
+    </dl>
+    ${failure}
+  </div>
+</details>

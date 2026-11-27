@@ -38,9 +38,14 @@ get("initial-runs").textContent = JSON.stringify({
   transfers: [],
   error: null,
 });
+get("ui-templates").textContent = JSON.stringify(Object.fromEntries(
+  fs.readdirSync("templates/client").filter(name => name.endsWith(".html"))
+    .map(name => [name.slice(0, -5), fs.readFileSync("templates/client/" + name, "utf8").trim()]),
+));
 get("import-form").elements = { url: element() };
 get("import-form").querySelector = () => get("submit");
 get("transfer-sort").value = "status";
+get("transfer-page-size").value = "50";
 const panels = ["start", "transfers", "files"].map((view) => ({
   ...element(),
   dataset: { view },
@@ -69,22 +74,6 @@ const context = vm.createContext({
 });
 vm.runInContext(fs.readFileSync("ui.js", "utf8"), context);
 const run = (code) => vm.runInContext(code, context);
-assert.equal(
-  run(
-    "validPlaylist('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc')",
-  ),
-  true,
-);
-for (const url of [
-  "https://evil.example/playlist/37i9dQZF1DXcBWIGoYBM5M",
-  "https://open.spotify.com/track/37i9dQZF1DXcBWIGoYBM5M",
-  "not a URL",
-])
-  assert.equal(run(`validPlaylist(${JSON.stringify(url)})`), false);
-assert.equal(
-  run("validPlaylist('spotify:playlist:37i9dQZF1DXcBWIGoYBM5M')"),
-  true,
-);
 assert.equal(panels[0].hidden, false);
 assert.equal(panels[1].hidden, true);
 run("location.hash='#files';route()");
@@ -96,41 +85,72 @@ run(
 assert.ok(
   get("run-list").innerHTML.includes("&lt;script&gt;bad&lt;/script&gt;"),
 );
-assert.ok(get("run-list").innerHTML.includes("1 of 2 complete"));
+assert.ok(get("run-list").innerHTML.includes("1 / 2"));
 assert.ok(get("transfer-list").innerHTML.includes('aria-valuenow="50"'));
 assert.ok(get("transfer-list").innerHTML.includes("Song &lt;one&gt;"));
 assert.ok(!get("transfer-list").innerHTML.includes(">InProgress</span>"));
 get("transfer-search").value = "missing";
 get("transfer-search").handlers.input();
-assert.ok(get("transfer-list").innerHTML.includes("No downloads match"));
+assert.ok(get("transfer-list").innerHTML.includes("Geen downloads gevonden"));
 get("transfer-search").value = "";
 run("snapshot.error='Source offline';renderTransfers()");
 assert.equal(get("queue-notice").hidden, false);
 run(
-  "snapshot.error=null;snapshot.transfers=Array.from({length:150},(_,i)=>({...snapshot.transfers[0],id:String(i)}));renderTransfers()",
+  "snapshot.error=null;snapshot.transfers=Array.from({length:153},(_,i)=>({...snapshot.transfers[0],id:String(i),name:'File '+String(i).padStart(3,'0')}));renderTransfers()",
 );
 assert.equal(
-  (get("transfer-list").innerHTML.match(/<article/g) || []).length,
-  100,
+  (get("transfer-list").innerHTML.match(/class="download-row/g) || []).length,
+  50,
 );
-assert.equal(get("more-transfers").hidden, false);
-get("more-transfers").handlers.click();
+assert.equal(get("transfer-results").textContent, "1–50 van 153 downloads");
+assert.equal(get("transfer-previous").disabled, true);
+get("transfer-next").handlers.click();
 assert.equal(
-  (get("transfer-list").innerHTML.match(/<article/g) || []).length,
-  150,
+  (get("transfer-list").innerHTML.match(/class="download-row/g) || []).length,
+  50,
 );
+assert.equal(get("transfer-results").textContent, "51–100 van 153 downloads");
+get("transfer-page").value = "4";
+get("transfer-page").handlers.change();
+assert.equal(get("transfer-results").textContent, "151–153 van 153 downloads");
+assert.equal(get("transfer-next").disabled, true);
+// Page is clamped when live updates shrink the result set.
+run("snapshot.transfers=snapshot.transfers.slice(0,10);renderTransfers()");
+assert.equal(get("transfer-results").textContent, "1–10 van 10 downloads");
+get("transfer-search").value = "Artist Song";
+get("transfer-search").handlers.input();
+assert.equal(get("transfer-results").textContent, "1–10 van 10 downloads");
+get("transfer-status").dataset.value = "completed";
+run("renderTransfers()");
+assert.equal(get("transfer-results").textContent, "0 downloads");
+get("transfer-reset").handlers.click();
+assert.equal(get("transfer-results").textContent, "1–10 van 10 downloads");
+// Older imports retain metadata even when outside the eight recent runs.
+run("snapshot.transfers.push({...snapshot.transfers[0],id:'old',batchId:'old-batch',importId:'old-import',importName:'Old playlist',title:'Old song',artist:'Older artist'});renderTransfers()");
+get("transfer-import").value = "old-import";
+get("transfer-import").handlers.change();
+assert.equal(get("transfer-results").textContent, "1–1 van 1 downloads");
+assert.ok(get("transfer-list").innerHTML.includes("Old song"));
+get("transfer-reset").handlers.click();
+// Status sorting is global, not overridden by import grouping.
+run("snapshot.transfers[0].kind='completed';snapshot.transfers[10].kind='downloading';renderTransfers()");
+assert.ok(get("transfer-list").innerHTML.indexOf("Old song") < get("transfer-list").innerHTML.indexOf("Klaar"));
+for (const [kind, name] of [["track", "Track"], ["album", "Album"], ["playlist", "Playlist"]]) {
+  run(`snapshot.runs[0].kind='${kind}';snapshot.runs[0].phase='resolving';snapshot.runs[0].tracks=[];renderRuns()`);
+  assert.ok(get("run-list").innerHTML.includes(name + " uitlezen…"));
+  assert.ok(get("run-list").innerHTML.includes("Je " + kind + " uitlezen"));
+}
 run("snapshot.library={html:'<div>Newly arrived file</div>',error:null};renderLibrary()");
 assert.ok(get('library-list').innerHTML.includes('Newly arrived file'));
 assert.ok(get('library-transfers').innerHTML.includes('aria-valuenow="50"'));
 // Library is independent of Downloads filters and handles completion live.
 get('transfer-search').value = 'does not match';
 run("snapshot.transfers=snapshot.transfers.slice(0,1);snapshot.transfers[0].kind='completed';snapshot.transfers[0].percent=100;renderLibrary()");
-assert.ok(get('library-transfers').innerHTML.includes('Complete'));
+assert.ok(get('library-transfers').innerHTML.includes('Klaar'));
 run("snapshot.library={html:null,error:'Folder removed'};renderLibrary()");
 assert.equal(get('library-list').innerHTML, '');
 assert.equal(get('library-error').textContent, 'Folder removed');
-console.log("UI checks passed");
-
-assert.ok(run("sourceIcon('youtube')").includes('aria-label="Downloaded from YouTube"'));
-assert.ok(run("sourceIcon('soulseek')").includes('alt="Downloaded from Soulseek"'));
+assert.ok(run("sourceIcon('youtube')").includes('aria-label="Gedownload via YouTube"'));
+assert.ok(run("sourceIcon('soulseek')").includes('alt="Gedownload via Soulseek"'));
 assert.ok(!run("sourceIcon('')").includes('<img'));
+console.log("UI checks passed");

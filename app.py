@@ -443,11 +443,13 @@ class Handler(BaseHTTPRequestHandler):
         runs = read_runs()
         batches = {}
         selections = {}
+        contexts = {}
         for run in runs:
             state = run.get('workflow') or {}
             for track in (state.get('tracks') or []) + (state.get('downloads') or []):
                 if track.get('batchId'):
                     batches.setdefault(track['batchId'], set()).add(run.get('owner', 'owner'))
+                    contexts.setdefault(track['batchId'], (run, track))
                 if track.get('username') and track.get('filename') and track.get('youtubeStatus') != 'completed':
                     selections.setdefault((track['username'], track['filename']), []).append(run)
         visible = []
@@ -457,6 +459,21 @@ class Handler(BaseHTTPRequestHandler):
                 if transfer.get('date') and transfer['date'] >= run['submitted']:
                     owners.add(run.get('owner', 'owner'))
             if self.user == 'owner' or self.user in owners:
+                context = contexts.get(transfer['batchId'])
+                if not context:
+                    selected = next((run for run in selections.get((transfer['username'], transfer['filename']), [])
+                                     if transfer.get('date') and transfer['date'] >= run['submitted']), None)
+                    if selected:
+                        state = selected.get('workflow') or {}
+                        track = next(track for track in (state.get('tracks') or []) + (state.get('downloads') or [])
+                                     if track.get('username') == transfer['username'] and track.get('filename') == transfer['filename'])
+                        context = selected, track
+                if context:
+                    run, track = context
+                    # Keep old imports searchable without rendering their entire history.
+                    transfer.update(importId=run.get('submissionId') or run.get('submitted') or run['id'],
+                                    importName=(run.get('workflow') or {}).get('playlistName') or run.get('name') or 'Import',
+                                    title=track.get('title') or '', artist=track.get('artist') or '')
                 visible.append(transfer)
         return visible, error
 
@@ -645,7 +662,7 @@ class Handler(BaseHTTPRequestHandler):
                     and ((run.get('workflow') or {}).get('resolving') or not run.get('workflow'))
                     and time.time() - datetime.fromisoformat(run.get('updated') or run['submitted']).timestamp() < 300
                     for run in runs):
-                    raise ValueError('Er wordt al een andere playlist uitgelezen. Probeer het opnieuw zodra die in de wachtrij staat.')
+                    raise ValueError('Er wordt al een andere muzieklink uitgelezen. Probeer het opnieuw zodra die in de wachtrij staat.')
                 runs.insert(0, {'id': ident, 'kind': kind, 'submissionId': submission_id, 'name': 'Spotify-' + kind + ' ' + ident, 'url': url, 'submitted': datetime.now(timezone.utc).isoformat(), 'status': 'submitting', 'owner': self.user, 'spotifyMetadata': spotify_metadata(items)})
                 save_runs(runs)
             req = urllib.request.Request(webhook, json.dumps({'url': url, 'playlistId': ident, 'submissionId': submission_id, 'profileId': self.user, 'downloadDirectory': '' if self.user == 'owner' else 'profiles/' + self.user, 'playlist': playlist, 'playlistItems': items}).encode(), headers)
@@ -683,7 +700,7 @@ class Handler(BaseHTTPRequestHandler):
             message = 'n8n heeft de webhook-inloggegevens geweigerd (403); controleer N8N_WEBHOOK_TOKEN' if error.code == 403 else f'De n8n-webhook gaf HTTP {error.code} terug; controleer N8N_WEBHOOK_URL'
             self.send(page(render_html('submit-error', details=html.escape(message))), status=502)
         except (ValueError, urllib.error.URLError, TimeoutError) as error:
-            message = 'Verbinding verbroken. Controleer je recente imports voordat je de playlist opnieuw indient.' if isinstance(error, (urllib.error.URLError, TimeoutError)) else str(error)
+            message = 'Verbinding verbroken. Controleer je recente imports voordat je de muzieklink opnieuw indient.' if isinstance(error, (urllib.error.URLError, TimeoutError)) else str(error)
             self.send(page(render_html('error-page', message=html.escape(message))), status=400)
         except OSError as error:
             self.log_error('file operation failed: %s', error)
@@ -703,7 +720,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.auth():
             return
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path in ('/ui.css', '/ui.js', '/profile.js'):
+        if parsed.path in ('/ui.css', '/ui.js', '/profile.js', '/theme.js'):
             asset = Path(__file__).with_name(parsed.path[1:])
             kind = 'text/css' if asset.suffix == '.css' else 'text/javascript'
             self.send(asset.read_bytes(), kind=kind + '; charset=utf-8')

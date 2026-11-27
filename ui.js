@@ -63,7 +63,7 @@ const progress = (value, name, complete = false) => renderHTML("progress", {
 const trackLimits = new Map();
 let receivedSnapshot = false;
 let snapshot = JSON.parse(document.getElementById("initial-runs").textContent),
-  transferLimit = 100;
+  transferPage = 1;
 const transferList = document.getElementById("transfer-list"),
   runList = document.getElementById("run-list");
 const controls = {
@@ -71,8 +71,11 @@ const controls = {
   status: document.getElementById("transfer-status"),
   sort: document.getElementById("transfer-sort"),
   reverse: document.getElementById("transfer-reverse"),
+  import: document.getElementById("transfer-import"),
+  pageSize: document.getElementById("transfer-page-size"),
+  page: document.getElementById("transfer-page"),
 };
-// bounded rows keep large queues cheap; add virtualization if browsing beyond 100 at a time becomes common.
+// ponytail: pagination bounds DOM work; no virtual-list dependency needed.
 function replaceList(node, markup) {
   if (node._markup === markup) return;
   const states = new Map(
@@ -164,22 +167,43 @@ function transferMarkup(rows, collapseOther = false) {
   })).join("");
 }
 
-function renderTransfers() {
-  const query = controls.search.value.trim().toLowerCase(),
-    status = controls.status.value,
+function renderTransfers(resetScroll = false) {
+  const byBatch = new Map();
+  for (const run of snapshot.runs)
+    for (const track of run.tracks)
+      if (track.batchId) byBatch.set(track.batchId, { run, track });
+  const contextFor = (t) => byBatch.get(t.batchId) || (t.importId ? {
+    run: { submissionId: t.importId, name: t.importName }, track: { title: t.title, artist: t.artist },
+  } : null);
+  const importKey = (run) => run.submissionId || run.submitted || run.id;
+  const imports = new Map();
+  for (const t of snapshot.transfers) {
+    const match = contextFor(t);
+    const key = match ? importKey(match.run) : "other";
+    if (!imports.has(key)) imports.set(key, { name: match?.run.name || "Overige downloads", count: 0 });
+    imports.get(key).count++;
+  }
+  const selectedImport = controls.import.value;
+  replaceList(controls.import, '<option value="">Alle imports</option>' + [...imports].map(([key, item]) =>
+    `<option value="${esc(key)}">${esc(item.name)} (${item.count})</option>`).join(""));
+  controls.import.value = imports.has(selectedImport) ? selectedImport : "";
+  const query = controls.search.value.trim().toLocaleLowerCase("nl"),
+    terms = query.split(/\s+/).filter(Boolean),
+    status = controls.status.dataset.value || "",
     sort = controls.sort.value,
     reverse = controls.reverse.dataset.reverse === "true";
-  let rows = snapshot.transfers.filter(
-    (t) =>
-      (!status ||
-        (status === "queued"
-          ? t.kind.includes("queued")
-          : t.kind === status)) &&
-      (!query ||
-        (t.name + " " + t.username + " " + t.folder)
-          .toLowerCase()
-          .includes(query)),
-  );
+  const matches = snapshot.transfers.filter(t => {
+    const match = contextFor(t);
+    const text = [t.name, t.username, t.folder, match?.run.name, match?.track.title, match?.track.artist].join(" ").toLocaleLowerCase("nl");
+    return (!controls.import.value || controls.import.value === (match ? importKey(match.run) : "other")) && terms.every(term => text.includes(term));
+  });
+  const counts = { all: matches.length, downloading: 0, queued: 0, failed: 0, completed: 0, unknown: 0 };
+  for (const t of matches) counts[t.kind.includes("queued") ? "queued" : t.kind in counts ? t.kind : "unknown"]++;
+  for (const button of controls.status.querySelectorAll("button[data-status]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.status === status));
+    button.querySelector("[data-count]").textContent = counts[button.dataset.status || "all"];
+  }
+  const rows = matches.filter(t => !status || (status === "queued" ? t.kind.includes("queued") : t.kind === status));
   const order = {
     downloading: 0,
     "queued locally": 1,
@@ -188,10 +212,9 @@ function renderTransfers() {
     unknown: 4,
     completed: 5,
   };
-  const imported = new Set(snapshot.runs.flatMap(r => r.tracks.map(t => t.batchId).filter(Boolean)));
+  const compareName = (a, b) => (contextFor(a)?.track.title || a.name)
+    .localeCompare(contextFor(b)?.track.title || b.name, "nl", { numeric: true });
   rows.sort((a, b) => {
-    const group = Number(imported.has(b.batchId)) - Number(imported.has(a.batchId));
-    if (group) return group;
     let x =
       sort === "status"
         ? (order[a.kind] ?? 9) - (order[b.kind] ?? 9)
@@ -202,10 +225,10 @@ function renderTransfers() {
             : sort === "newest"
               ? String(b.date).localeCompare(String(a.date)) ||
                 a.order - b.order
-              : a.name.localeCompare(b.name);
-    return (reverse ? -1 : 1) * (x || a.name.localeCompare(b.name));
+              : compareName(a, b);
+    return (reverse ? -1 : 1) * (x || compareName(a, b));
   });
-  const counts = [
+  const summary = [
     "downloading",
     "queued locally",
     "queued remotely",
@@ -228,23 +251,49 @@ function renderTransfers() {
     })
     .filter(Boolean);
   document.getElementById("queue-summary").textContent =
-    counts.join(" · ") ||
+    summary.join(" · ") ||
     (receivedSnapshot ? "Nog geen downloads." : "Verbinden…");
   document.getElementById("queue-notice").hidden = !snapshot.error;
   document.getElementById("queue-error").textContent = snapshot.error || "";
+  const pageSize = Number(controls.pageSize.value) || 50;
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  transferPage = Math.max(1, Math.min(transferPage, pages));
+  const start = (transferPage - 1) * pageSize;
+  replaceList(controls.page, Array.from({ length: pages }, (_, i) => `<option value="${i + 1}">${i + 1} / ${pages}</option>`).join(""));
+  controls.page.value = String(transferPage);
+  document.getElementById("transfer-previous").disabled = transferPage === 1;
+  document.getElementById("transfer-next").disabled = transferPage === pages;
+  const resultText = rows.length ? `${start + 1}–${Math.min(start + pageSize, rows.length)} van ${rows.length} downloads` : "0 downloads";
+  const results = document.getElementById("transfer-results");
+  if (results.textContent !== resultText) results.textContent = resultText;
+  document.getElementById("transfer-reset").hidden = !query && !status && !controls.import.value;
   replaceList(
     transferList,
     rows.length
-      ? transferMarkup(rows.slice(0, transferLimit), true)
-      : renderHTML("empty", { content: query || status
+      ? rows.slice(start, start + pageSize).map(t => {
+        const match = contextFor(t);
+        const name = match?.track.title || t.name;
+        const importName = match?.run.name || "Overige downloads";
+        return renderHTML("download-row", {
+          key: esc(t.id || [t.batchId, t.username, t.filename || t.name, t.date].join(":")),
+          kind: t.kind === "completed" ? "completed" : "",
+          name: esc(name), context: esc([match?.track.artist, importName].filter(Boolean).join(" · ")),
+          badge: badge(t.kind),
+          progress: t.kind === "downloading" && t.size ? progress(t.percent, name) : "",
+          size: t.size ? bytes(t.size) : "—",
+          speed: t.kind === "downloading" ? (t.size ? Math.round(t.percent) + "% · " : "") + (t.speed ? bytes(t.speed) + "/s" : "Starten…") : "",
+          filename: esc(t.name), importName: esc(importName), source: esc(t.username || "Niet beschikbaar"),
+          folder: esc(t.folder), date: esc(t.date ? new Date(t.date).toLocaleString("nl-NL") : "Niet beschikbaar"), state: esc(t.state),
+          error: t.error ? renderHTML("definition", { label: "Probleem", value: esc(t.error) }) : "",
+          failure: t.kind === "failed" ? renderHTML("transfer-failure") : "",
+        });
+      }).join("")
+      : renderHTML("empty", { content: query || status || controls.import.value
           ? "Geen downloads gevonden met deze filters."
           : snapshot.error ? "Downloads verschijnen zodra de verbinding is hersteld."
           : !receivedSnapshot ? "Downloads laden…" : renderHTML("empty-transfers") }),
   );
-  const more = document.getElementById("more-transfers");
-  more.hidden = rows.length <= transferLimit;
-  more.textContent =
-    "Meer tonen (nog " + Math.max(0, rows.length - transferLimit) + ")";
+  if (resetScroll) transferList.scrollTop = 0;
 }
 function renderRuns() {
   replaceList(
@@ -281,6 +330,7 @@ function renderRuns() {
                     "queued remotely": "wachten op de bron",
                   }[k] || label(k)),
               );
+            const selection = r.kind === "track" ? "track" : r.kind === "album" ? "album" : "playlist";
             const status = finished
               ? total && complete >= total
                 ? "Alle nummers gedownload"
@@ -292,7 +342,7 @@ function renderRuns() {
                 : r.phase === "unconfirmed"
                   ? "Wachten op bevestiging"
                   : ["submitted", "submitting", "resolving"].includes(r.phase)
-                    ? "Playlist uitlezen…"
+                    ? selection[0].toUpperCase() + selection.slice(1) + " uitlezen…"
                     : r.phase === "queued"
                       ? "In de wachtrij"
                       : "Bezig";
@@ -334,7 +384,7 @@ function renderRuns() {
                 : r.phase === "unconfirmed"
                   ? "Import kon niet worden bevestigd"
                   : ["submitted", "submitting", "resolving"].includes(r.phase)
-                    ? "Je playlist uitlezen"
+                    ? "Je " + selection + " uitlezen"
                     : r.tracks.some((t) => t.status.includes("queued"))
                       ? "Wachten op een bron"
                       : "Wachten op de volgende workflow-update";
@@ -361,7 +411,7 @@ function renderRuns() {
                       ? "De bron verstuurt deze bestanden nog niet. Beschikbare nummers staan al in je bibliotheek."
                       : "De voortgang verschijnt zodra de downloaddienst een wijziging doorgeeft.";
             return renderHTML("run", {
-              key: esc(key), name: esc(r.name || "Spotify-playlist"), when: esc(when),
+              key: esc(key), name: esc(r.name || "Spotify-" + selection), when: esc(when),
               totalLabel: total != null ? " · " + total + (total === 1 ? " nummer" : " nummers") : "",
               kind: finished ? (complete ? "success" : "failed") : "active",
               status, handled, complete, unavailable,
@@ -421,24 +471,44 @@ window.addEventListener("hashchange", () => {
 route();
 renderRuns();
 renderTransfers();
-for (const control of [controls.search, controls.status, controls.sort])
+  for (const control of [controls.search, controls.import, controls.sort, controls.pageSize])
   control.addEventListener(
     control === controls.search ? "input" : "change",
     () => {
-      transferLimit = 100;
-      renderTransfers();
+      transferPage = 1;
+      renderTransfers(true);
     },
   );
+controls.status.addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-status]");
+  if (!button) return;
+  controls.status.dataset.value = button.dataset.status;
+  transferPage = 1;
+  renderTransfers(true);
+});
+document.getElementById("transfer-reset").addEventListener("click", () => {
+  controls.search.value = "";
+  controls.import.value = "";
+  controls.status.dataset.value = "";
+  transferPage = 1;
+  renderTransfers(true);
+});
 controls.reverse.addEventListener("click", () => {
   const reverse = controls.reverse.dataset.reverse !== "true";
   controls.reverse.dataset.reverse = String(reverse);
   controls.reverse.textContent = reverse ? "Volgorde herstellen" : "Volgorde omkeren";
   controls.reverse.setAttribute("aria-pressed", String(reverse));
-  renderTransfers();
+  transferPage = 1;
+  renderTransfers(true);
 });
-document.getElementById("more-transfers").addEventListener("click", () => {
-  transferLimit += 100;
-  renderTransfers();
+controls.page.addEventListener("change", () => {
+  transferPage = Number(controls.page.value) || 1;
+  renderTransfers(true);
+});
+for (const [id, delta] of [["transfer-previous", -1], ["transfer-next", 1]])
+document.getElementById(id).addEventListener("click", () => {
+  transferPage += delta;
+  renderTransfers(true);
 });
 const librarySearch = document.getElementById("library-search");
 let libraryLimit = 100;
@@ -545,7 +615,7 @@ form.addEventListener("submit", async (e) => {
     feedback.className = "error";
     feedback.textContent =
       error instanceof TypeError
-        ? "Verbinding verbroken. Controleer je recente imports voordat je de playlist opnieuw indient."
+        ? "Verbinding verbroken. Controleer je recente imports voordat je de muzieklink opnieuw indient."
         : error.message;
   } finally {
     submit.disabled = false;
