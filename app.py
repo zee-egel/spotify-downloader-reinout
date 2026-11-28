@@ -72,6 +72,8 @@ def download_direct(submission_id, url, source, owner):
         with tempfile.TemporaryDirectory(dir=folder, prefix='.download-') as temporary:
             command = [os.sys.executable, '-m', 'yt_dlp', '--ignore-config', '--no-playlist',
                        '--no-simulate', '--no-overwrites', '-f', 'bestaudio',
+                       '--extract-audio', '--audio-format', 'best', '--embed-metadata',
+                       '--embed-thumbnail', '--convert-thumbnails', 'jpg',
                        '-o', str(Path(temporary) / '%(title).140B [%(id)s].%(ext)s')]
             if source == 'youtube' and os.environ.get('YOUTUBE_PROXY'):
                 command += ['--proxy', os.environ['YOUTUBE_PROXY']]
@@ -266,7 +268,9 @@ def tag_completed_downloads():
             transfer = selected[0]
             key = ident + ':' + (transfer['id'] or transfer['batchId'] or track['filename'])
             previous = (run.get('tagging') or {}).get(key, {})
-            if previous.get('status') in ('tagged', 'skipped') or previous.get('attempts', 0) >= 3 or time.time() < previous.get('retryAt', 0):
+            cover_changed = previous.get('coverUrl') != metadata.get('coverUrl')
+            attempts = 0 if cover_changed else previous.get('attempts', 0)
+            if (previous.get('status') in ('tagged', 'skipped') and not cover_changed) or attempts >= 3 or time.time() < previous.get('retryAt', 0):
                 continue
             local = transfer['localFilename']
             if local:
@@ -294,7 +298,7 @@ def tag_completed_downloads():
             if not local and target.stat().st_size not in (transfer['size'], previous.get('fileSize')):
                 continue
             _, result = tag_audio(target, metadata)
-            result.update(attempts=previous.get('attempts', 0) + 1, retryAt=time.time() + 60,
+            result.update(attempts=attempts + 1, retryAt=time.time() + 60, coverUrl=metadata.get('coverUrl'),
                           filename=str(target.relative_to(ROOT)), fileSize=target.stat().st_size)
             with STATE_LOCK:
                 current = read_runs()
@@ -342,6 +346,8 @@ def run_view(run, transfers):
     for transfer in transfers:
         by_file.setdefault((transfer.get('username'), transfer.get('filename')), []).append(transfer)
     for track in records:
+        metadata = {**(run.get('spotifyMetadata') or {}).get(track.get('spotifyId'), {}),
+                    **{key: value for key, value in track.items() if value not in (None, '')}}
         batch = str(track.get('batchId') or '')
         files = by_batch.get(batch, []) if batch else []
         # Match the selected file when the batch response differs from the transfer listing.
@@ -364,7 +370,8 @@ def run_view(run, transfers):
         if state.get('phase') == 'final' and status not in ('completed', 'already/duplicate'):
             status = 'unavailable'
         tracks.append({'batchId': batch or next((file['batchId'] for file in files), ''),
-            'spotifyId': track.get('spotifyId') or '', 'artist': track.get('artist') or '', 'title': track.get('title') or '',
+            'spotifyId': track.get('spotifyId') or '', 'artist': metadata.get('artist') or '', 'title': metadata.get('title') or '',
+            'coverUrl': metadata.get('coverUrl'),
             'status': status, 'reason': (((track.get('youtubeResult') or {}).get('reason') or track.get('reason')) if track.get('youtubeAttempted') else '') or youtube.get('reason') or (track.get('youtubeResult') or {}).get('reason') or track.get('reason') or '',
             'fallback': bool(track.get('fallbackAttempted') or youtube),
             'downloadSource': (run.get('source') or ('youtube' if youtube or track.get('youtubeStatus') == 'completed' or (track.get('fallbackSource') == 'YouTube' and not batch) else 'soulseek' if batch or track.get('username') else '')) if status == 'completed' else '',
@@ -378,6 +385,7 @@ def run_view(run, transfers):
     total = state.get('totalSpotifyTracks')
     finished = state.get('phase') == 'final' or bool(total and handled >= total and not state.get('resolving'))
     return {'handled': total if finished and total is not None else handled, 'finished': finished, 'id': run.get('id'), 'url': run.get('url'), 'kind': run.get('kind', 'playlist'), 'submissionId': run.get('submissionId'), 'name': state.get('playlistName') or run.get('name'), 'submitted': run.get('submitted'),
+        'coverUrl': next((track['coverUrl'] for track in tracks if track.get('coverUrl')), None),
         'phase': 'resolving' if state.get('resolving') else state.get('phase') or run.get('status') or 'submitted', 'total': state.get('totalSpotifyTracks'),
         'counts': counts, 'tracks': tracks}
 
@@ -549,10 +557,13 @@ class Handler(BaseHTTPRequestHandler):
                         context = selected, track
                 if context:
                     run, track = context
+                    metadata = (run.get('spotifyMetadata') or {}).get(track.get('spotifyId'), {})
                     # Keep old imports searchable without rendering their entire history.
                     transfer.update(importId=run.get('submissionId') or run.get('submitted') or run['id'],
                                     importName=(run.get('workflow') or {}).get('playlistName') or run.get('name') or 'Import',
-                                    title=track.get('title') or '', artist=track.get('artist') or '')
+                                    title=track.get('title') or metadata.get('title') or '',
+                                    artist=track.get('artist') or metadata.get('artist') or '',
+                                    coverUrl=track.get('coverUrl') or metadata.get('coverUrl'))
                 visible.append(transfer)
         return visible, error
 
@@ -951,6 +962,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = main(urllib.parse.quote(json.dumps(payload)), progress=report)
+            if result.get('status') == 'completed' and result.get('filename'):
+                with STATE_LOCK:
+                    runs = read_runs()
+                    run = next((r for r in runs if r.get('submissionId') == payload.get('submissionId')
+                                and r.get('owner', 'owner') == payload.get('profileId', 'owner')), None)
+                    if run:
+                        owner = run.get('owner', 'owner')
+                        filename = result['filename'] if owner == 'owner' else 'profiles/' + owner + '/' + result['filename']
+                        run.setdefault('tagging', {})[payload['track']['spotifyId'] + ':youtube'] = {
+                            **(result.get('tagging') or {}), 'filename': filename,
+                            'coverUrl': payload['track'].get('coverUrl')}
+                        save_runs(runs)
             report(status='completed' if result['status'] == 'completed' else 'unavailable',
                    percent=100 if result['status'] == 'completed' else None,
                    reason=result.get('reason', ''), source='YouTube', diagnostics=result.get('diagnostics', []), code=result.get('code', ''))
@@ -1056,7 +1079,8 @@ class Handler(BaseHTTPRequestHandler):
                     for track in clean.get('tracks', []) + ([track_update] if track_update else []):
                         if track.get('coverUrl') or track.get('album'):
                             metadata = {key: track[key] for key in ('title', 'artist', 'album', 'albumArtist', 'releaseDate', 'coverUrl', 'trackNumber', 'discNumber', 'spotifyUrl') if key in track}
-                            run.setdefault('spotifyMetadata', {}).setdefault(track['spotifyId'], metadata)
+                            existing = run.setdefault('spotifyMetadata', {}).setdefault(track['spotifyId'], {})
+                            existing.update({key: value for key, value in metadata.items() if value not in (None, '')})
                     phases = {'queued': 0, 'progress': 1, 'final': 2}
                     previous = run.get('workflow') or {}
                     if phases[clean['phase']] >= phases.get(previous.get('phase'), -1) and (clean.get('fallbackAttempts', previous.get('fallbackAttempts')) or 0) >= (previous.get('fallbackAttempts') or 0):

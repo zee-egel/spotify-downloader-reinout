@@ -25,7 +25,7 @@ struct DownloadsView: View {
                         ImportDetailView(identity: run.identity)
                     } label: {
                         HStack(spacing: 14) {
-                            Artwork(folder: true).frame(width: 56, height: 56)
+                            Artwork(folder: true, url: run.artworkURL).frame(width: 56, height: 56)
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(run.name ?? "Muziekimport").font(.headline)
                                 Text(run.finished ? "Afgerond" : statusLabel(run.phase)).foregroundStyle(.secondary)
@@ -44,7 +44,9 @@ struct DownloadsView: View {
                     ForEach(["Actief", "Gereed", "Alles"], id: \.self) { Text($0) }
                 }.pickerStyle(.segmented)
                 ForEach(Array(transfers.prefix(limit).enumerated()), id: \.offset) { _, transfer in
-                    VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top, spacing: 14) {
+                        Artwork(folder: false, url: transfer.artworkURL).frame(width: 56, height: 56)
+                        VStack(alignment: .leading, spacing: 6) {
                         Text(transfer.title?.isEmpty == false ? transfer.title! : transfer.name).font(.headline)
                         if let artist = transfer.artist, !artist.isEmpty { Text(artist).foregroundStyle(.secondary) }
                         Text(statusLabel(transfer.kind)).font(.caption).foregroundStyle(.secondary)
@@ -52,6 +54,7 @@ struct DownloadsView: View {
                             ProgressView(value: transfer.percent, total: 100)
                         }
                         if !transfer.error.isEmpty { Text(transfer.error).font(.caption).foregroundStyle(.red) }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     }.padding(.vertical, 6)
                 }
                 if transfers.count > limit { Button("Meer laden") { limit += 100 } }
@@ -85,13 +88,16 @@ struct ImportDetailView: View {
                     Text(run.finished ? "Afgerond" : statusLabel(run.phase)).foregroundStyle(.secondary)
                 }
                 ForEach(Array(run.tracks.enumerated()), id: \.offset) { _, track in
-                    VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top, spacing: 14) {
+                        Artwork(folder: false, url: track.artworkURL).frame(width: 56, height: 56)
+                        VStack(alignment: .leading, spacing: 6) {
                         Text(track.title).font(.headline)
                         Text(track.artist).foregroundStyle(.secondary)
                         Label(statusLabel(track.status), systemImage: track.status == "completed" ? "checkmark.circle.fill" : "arrow.down.circle")
                             .font(.caption)
                         if let percent = track.percent, track.status.contains("downloading") { ProgressView(value: percent, total: 100) }
                         if !track.reason.isEmpty { Text(track.reason).font(.caption).foregroundStyle(.secondary) }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     }.padding(.vertical, 6)
                 }
             } else { Text("Deze import staat niet meer in de recente geschiedenis.") }

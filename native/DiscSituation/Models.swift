@@ -19,9 +19,7 @@ struct LibraryEntry: Decodable, Identifiable {
     var id: String { path }
     var displayTitle: String { title ?? (isFolder ? name : (name as NSString).deletingPathExtension) }
     var artworkURL: URL? {
-        guard let coverUrl, let url = URL(string: coverUrl), url.scheme == "https", url.host == "i.scdn.co",
-              url.user == nil, url.password == nil else { return nil }
-        return url
+        spotifyArtworkURL(coverUrl)
     }
 }
 
@@ -40,6 +38,8 @@ struct ImportRun: Decodable, Identifiable {
     let handled: Int
     let finished: Bool
     let tracks: [ImportTrack]
+    let coverUrl: String?
+    var artworkURL: URL? { spotifyArtworkURL(coverUrl) }
     var identity: String { submissionId ?? id ?? "" }
 }
 
@@ -49,6 +49,8 @@ struct ImportTrack: Decodable {
     let status: String
     let reason: String
     let percent: Double?
+    let coverUrl: String?
+    var artworkURL: URL? { spotifyArtworkURL(coverUrl) }
 }
 
 struct Transfer: Decodable {
@@ -59,6 +61,14 @@ struct Transfer: Decodable {
     let error: String
     let artist: String?
     let title: String?
+    let coverUrl: String?
+    var artworkURL: URL? { spotifyArtworkURL(coverUrl) }
+}
+
+func spotifyArtworkURL(_ value: String?) -> URL? {
+    guard let value, let url = URL(string: value), url.scheme == "https", url.host == "i.scdn.co",
+          url.port == nil || url.port == 443, url.user == nil, url.password == nil else { return nil }
+    return url
 }
 
 struct Profile: Decodable {

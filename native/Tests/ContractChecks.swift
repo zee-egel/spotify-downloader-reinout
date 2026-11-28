@@ -23,6 +23,13 @@ struct ContractChecks {
         assert(page.entries[0].displayTitle == "one" && page.nextOffset == nil)
         let status = try JSONDecoder().decode(ServerStatus.self, from: Data(#"{"runs":[{"submissionId":"x","id":"y","name":null,"phase":"resolving","total":null,"handled":0,"finished":false,"tracks":[]}],"transfers":[],"error":null}"#.utf8))
         assert(status.runs[0].identity == "x")
+        assert(status.runs[0].artworkURL == nil)
+        assert(spotifyArtworkURL("https://i.scdn.co/image/album") != nil)
+        for address in ["http://i.scdn.co/image", "https://evil.test/image", "https://user@i.scdn.co/image", "https://i.scdn.co:8080/image"] {
+            assert(spotifyArtworkURL(address) == nil)
+        }
+        let track = try JSONDecoder().decode(ImportTrack.self, from: Data(#"{"title":"Song","artist":"Artist","status":"completed","reason":"","percent":100,"coverUrl":"https://i.scdn.co/image/album"}"#.utf8))
+        assert(track.artworkURL?.host == "i.scdn.co")
         print("Swift contract checks passed")
     }
 }

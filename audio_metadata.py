@@ -53,7 +53,7 @@ def cover_bytes(url):
 def tag_audio(path, track, codec=None):
     """Return (published path, tagging result). Failure leaves the original intact."""
     path = Path(path)
-    if not track.get('title') or not (track.get('artist') or track.get('primaryArtist')):
+    if not track.get('coverUrl') and (not track.get('title') or not (track.get('artist') or track.get('primaryArtist'))):
         return path, {'status': 'skipped', 'reason': 'Spotify metadata is unavailable'}
     suffix = path.suffix.lower()
     # WebM has no portable embedded cover support. Remux Opus to Ogg without encoding.
@@ -74,6 +74,19 @@ def tag_audio(path, track, codec=None):
             if artwork and output_suffix == '.wav':
                 artwork = None
                 warning = 'Text tags saved; this container cannot embed cover art here'
+            if not artwork and output_suffix in ('.ogg', '.opus'):
+                # Ogg demuxes its picture tag as a video stream; audio-only remuxing loses it.
+                existing = Path(temporary) / 'existing-cover'
+                extracted = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(path),
+                                            '-map', '0:v:0', '-frames:v', '1', '-c:v', 'copy',
+                                            '-fs', str(5 * 1024 * 1024), '-f', 'image2', str(existing)],
+                                           capture_output=True, timeout=15)
+                if extracted.returncode == 0 and existing.exists() and existing.stat().st_size <= 5 * 1024 * 1024:
+                    data = existing.read_bytes()
+                    if data.startswith(b'\xff\xd8\xff'):
+                        artwork, mime = data, 'image/jpeg'
+                    elif data.startswith(b'\x89PNG\r\n\x1a\n'):
+                        artwork, mime = data, 'image/png'
             if artwork and output_suffix in ('.ogg', '.opus'):
                 mime_bytes = mime.encode()
                 picture = (struct.pack('>II', 3, len(mime_bytes)) + mime_bytes +
@@ -91,9 +104,10 @@ def tag_audio(path, track, codec=None):
                 args += ['-map', '0:a:0']
                 if not artwork and output_suffix in ('.mp3', '.flac', '.m4a', '.mp4', '.aiff', '.aif'):
                     args += ['-map', '0:v?', '-disposition:v:0', 'attached_pic']
-            if artwork and output_suffix in ('.ogg', '.opus'):
-                args += ['-map_metadata', '1']
             args += ['-map_metadata', '0', '-c', 'copy']
+            if artwork and output_suffix in ('.ogg', '.opus'):
+                # Copy source text tags first, then explicitly add the picture tag.
+                args += ['-map_metadata:s:a:0', '1:g', '-map_metadata:s:a:0', '0:s:a:0']
             tags = {'title': track.get('title'), 'artist': track.get('artist') or track.get('primaryArtist'),
                     'album': track.get('album'), 'album_artist': track.get('albumArtist'),
                     'date': track.get('releaseDate'), 'track': track.get('trackNumber'),

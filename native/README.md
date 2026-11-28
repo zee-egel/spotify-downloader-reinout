@@ -26,7 +26,34 @@ xcodebuild -project native/DiscSituation.xcodeproj -scheme DiscSituation \
 
 Een simulator starten/installeren kan met `xcrun simctl list devices available`, `xcrun simctl boot <UUID>`, `xcrun simctl install <UUID> native/build/ios/Build/Products/Debug-iphonesimulator/DiscSituation.app` en `xcrun simctl launch <UUID> dance.reinout.discsituation`.
 
-Voor installatie op iPhone of distributie is provisioning/signing nodig. Geef bijvoorbeeld `DEVELOPMENT_TEAM=<team-id>` aan `xcodebuild archive` mee en gebruik je eigen bundle-ID indien nodig. Dit project bevat geen team, certificaten, provisioningprofielen of App Store-exportconfiguratie. Een unsigned build is geen installeerbare IPA. App-iconen en storemateriaal moeten voor distributie nog worden toegevoegd.
+Een unsigned build is geen installeerbare IPA. Voor distributie bevat dit project een app-icon en `native/ExportOptions.plist` voor het gekozen Apple Developer-team **Savvy.codes (`RSBZ44PQAS`)**. Certificaten, accountgegevens en provisioningprofielen worden niet meegeleverd.
+
+## TestFlight via de terminal
+
+Een betaald Developer-lidmaatschap en een aangemeld Apple-account in Xcode met distributierechten zijn vereist. Maak eenmalig in [App Store Connect](https://appstoreconnect.apple.com/apps) onder **Savvy.codes** een iOS-app aan met naam **The Disc Situation**, bundle-ID **`dance.reinout.discsituation`**, primaire taal **English (U.S.)** en een unieke SKU, bijvoorbeeld **`disc-situation-ios`**. Als de bundle-ID niet selecteerbaar is, controleer eerst team en accountrechten; wijzig niet zomaar de bundle-ID van de build.
+
+```sh
+xcodebuild -project native/DiscSituation.xcodeproj -scheme DiscSituation \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath native/build/DiscSituation.xcarchive \
+  DEVELOPMENT_TEAM=RSBZ44PQAS -allowProvisioningUpdates archive
+
+# Optioneel: lokale App Store-distributie-IPA exporteren
+xcodebuild -exportArchive -archivePath native/build/DiscSituation.xcarchive \
+  -exportOptionsPlist native/ExportOptions.plist \
+  -exportPath native/build/testflight -allowProvisioningUpdates
+
+# Uploadconfiguratie genereren en naar App Store Connect uploaden
+plutil -replace destination -string upload -o native/build/UploadOptions.plist \
+  native/ExportOptions.plist
+xcodebuild -exportArchive -archivePath native/build/DiscSituation.xcarchive \
+  -exportOptionsPlist native/build/UploadOptions.plist \
+  -exportPath native/build/upload -allowProvisioningUpdates
+```
+
+Na succesvolle upload en verwerking door Apple: open de app in App Store Connect → TestFlight, voeg de build toe aan een interne testgroep en voeg je eigen App Store Connect-gebruiker toe als tester. Installeer TestFlight op je iPhone en accepteer de uitnodiging. Externe testers hebben doorgaans eerst Beta App Review nodig.
+
+Status op 28 november 2026: ondertekend Release-archief en `native/build/testflight/DiscSituation.ipa` succesvol gemaakt (versie 1.0, build 1). Upload geblokkeerd door ontbrekend App Store Connect-apprecord; de build staat dus nog niet in TestFlight. De gewijzigde backend is nog niet gedeployed en geauthenticeerd gebruik tegen productie is nog niet geverifieerd.
 
 ## Backend eerst bijwerken
 
@@ -48,6 +75,7 @@ De webinterface blijft werken. Native POST-verzoeken gebruiken dezelfde Origin-c
 
 - iPhone: tabs; macOS: native zijbalk. Bibliotheek: collectiemappen met vierkante tegels, tracklijsten, zoeken en paginering. Een map is niet per definitie een album.
 - Bestaande Spotify-tags en cover-URL's worden gebruikt wanneer een getagd bestand exact aan een import gekoppeld is. Geen metadata raden uit bestandsnamen; zonder gegevens gebruikt de app SF Symbols. Apple Music-assets zijn niet gekopieerd.
+- Albumcovers verschijnen ook bij imports, downloadrijen en importtracks zodra Spotify ze levert. De backend embedt covers zonder audio-hercodering in MP3, FLAC, M4A/MP4, Ogg/Opus en AIFF. WAV ondersteunt deze embedding niet; een mislukte coverophaalactie laat het originele audiobestand intact en wordt bij Soulseek tot drie keer geprobeerd. Nieuwe/gewijzigde covermetadata start opnieuw een poging. Directe YouTube/SoundCloud-imports embedden de beschikbare bron-thumbnail; dat is niet gegarandeerd de albumcover. Bestaande bestanden zonder herleidbare metadata worden niet op titel gegokt of massaal opnieuw gedownload.
 - Zoeken in de bibliotheek geldt voor geladen items in de huidige map; “Meer laden” haalt volgende pagina's op. Downloadstatus wordt elke vijf seconden vernieuwd wanneer de app actief is. Bibliotheek vernieuwen met de knop/pull-to-refresh of bij hervatten.
 - Bestanden/ZIP's downloaden, bewaren via het platformdialoog en delen. Tijdelijke exports worden bij sluiten opgeruimd. Dit is nog geen offline muziekspeler of achtergrond-downloadclient.
 - Selecteren → preview met aantallen/bytes → definitief verwijderen. Tijdelijke downloads, profielgrenzen en gewijzigde selecties blijven door de bestaande backend beveiligd.
