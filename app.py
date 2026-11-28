@@ -104,7 +104,56 @@ def inside(relative, root=None):
     target = (root / relative).resolve()
     if not target.is_relative_to(root):
         raise ValueError('Dit pad ligt buiten de downloadmap')
+    if root == ROOT and target.is_relative_to(ROOT / 'profiles'):
+        raise ValueError('Deze map hoort bij een ander profiel')
     return target
+
+
+def delete_target(relative, root):
+    parts = Path(relative)
+    target = inside(relative, root)
+    if not relative or parts.is_absolute() or '..' in parts.parts or target == root:
+        raise ValueError('Ongeldig pad om te verwijderen')
+    check = root
+    for part in parts.parts:
+        check /= part
+        if check.is_symlink():
+            raise ValueError('Symbolische links kunnen hier niet worden verwijderd')
+        if part.startswith('.download-') or part.endswith(('.part', '.ytdl')):
+            raise ValueError('Tijdelijke downloads kunnen niet worden verwijderd')
+    if not target.exists():
+        raise ValueError('Bestand of map niet gevonden. Vernieuw de bibliotheek.')
+    return target
+
+
+def cleanup_plan(paths, root):
+    if not paths or len(paths) > 1000:
+        raise ValueError('Selecteer 1 tot 1000 bestanden of mappen per keer')
+    targets = sorted({delete_target(path, root) for path in paths})
+    targets = [p for p in targets if not any(parent in targets for parent in p.parents)]
+    files, directories = {}, set()
+    for target in targets:
+        candidates = [target]
+        if target.is_dir():
+            for directory, folders, names in os.walk(target, followlinks=False):
+                candidates.extend(Path(directory) / name for name in folders + names)
+                if len(candidates) > 50000:
+                    raise ValueError('Deze selectie is te groot. Ruim in kleinere stappen op.')
+        for candidate in candidates:
+            candidate = delete_target(str(candidate.relative_to(root)), root)
+            if candidate.is_dir():
+                directories.add(candidate)
+            elif candidate.is_file():
+                stat = candidate.stat()
+                files[candidate] = (stat.st_size, stat.st_mtime_ns, stat.st_ino)
+            else:
+                raise ValueError('Alleen gewone bestanden en mappen kunnen worden verwijderd')
+            if len(files) + len(directories) > 50000:
+                raise ValueError('Deze selectie is te groot. Ruim in kleinere stappen op.')
+    manifest = [(str(p.relative_to(root)), *info) for p, info in sorted(files.items())]
+    digest = hashlib.sha256(json.dumps([manifest, sorted(str(p.relative_to(root)) for p in directories)]).encode()).hexdigest()
+    return files, directories, {'fingerprint': digest, 'files': len(files), 'folders': len(directories),
+                                'bytes': sum(info[0] for info in files.values())}
 
 
 def request_json(url, token=None, data=None):
@@ -375,7 +424,9 @@ def library_view(folder='', sort='name', direction='asc', root=None):
         directory = inside(folder, root)
         if not directory.is_dir():
             raise ValueError('Map niet gevonden')
-        items = sorted((p for p in directory.iterdir() if p.resolve().is_relative_to(root) and not p.is_symlink()), key=lambda p: file_sort_key(p, sort), reverse=direction == 'desc')
+        items = sorted((p for p in directory.iterdir() if p.resolve().is_relative_to(root) and not p.is_symlink()
+                        and not (root == ROOT and p.name == 'profiles') and not p.name.startswith('.download-')
+                        and not p.name.endswith(('.part', '.ytdl'))), key=lambda p: file_sort_key(p, sort), reverse=direction == 'desc')
         rows = []
         for item in items:
             rel = str(item.relative_to(root))
@@ -574,13 +625,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self.auth():
             return
-        if self.path not in ('/submit', '/clear-history', '/delete', '/spotify/connect', '/spotify/disconnect', '/profile/telegram', '/profile/telegram-test', '/profile/telegram-disconnect'):
+        if self.path not in ('/submit', '/clear-history', '/delete', '/cleanup', '/spotify/connect', '/spotify/disconnect', '/profile/telegram', '/profile/telegram-test', '/profile/telegram-disconnect'):
             self.send_error(404)
             return
         origin = self.headers.get('Origin')
         host = self.headers.get('Host', '')
         if (origin and urllib.parse.urlparse(origin).netloc != host) or (self.path != '/submit' and not origin):
             self.send_error(403, 'Ongeldige herkomst')
+            return
+        if self.path == '/cleanup':
+            self.cleanup()
             return
         try:
             submission_id = None
@@ -605,14 +659,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/delete':
                 relative = form.get('path', [''])[0]
                 parts = Path(relative)
-                target = inside(relative, self.download_root())
-                if not relative or parts.is_absolute() or '..' in parts.parts or target == self.download_root() or target == ROOT / 'profiles':
-                    raise ValueError('Ongeldig pad om te verwijderen')
-                check = self.download_root()
-                for part in parts.parts:
-                    check /= part
-                    if check.is_symlink():
-                        raise ValueError('Symbolische links kunnen hier niet worden verwijderd')
+                target = delete_target(relative, self.download_root())
                 if target.is_dir():
                     if not shutil.rmtree.avoids_symlink_attacks:
                         raise ValueError('Veilig verwijderen van mappen is niet beschikbaar')
@@ -705,6 +752,46 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as error:
             self.log_error('file operation failed: %s', error)
             self.send(page(render_html('delete-error')), status=500)
+
+    def cleanup(self):
+        deleted = 0
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 262144:
+                raise ValueError('Selectie te groot')
+            form = urllib.parse.parse_qs(self.rfile.read(length).decode())
+            root = self.download_root()
+            files, directories, summary = cleanup_plan(form.get('path', []), root)
+            action = form.get('action', [''])[0]
+            if action not in ('preview', 'delete'):
+                raise ValueError('Ongeldige actie')
+            if action == 'delete':
+                fingerprint = form.get('fingerprint', [''])[0]
+                if not re.fullmatch(r'[0-9a-f]{64}', fingerprint) or not hmac.compare_digest(fingerprint, summary['fingerprint']):
+                    raise ValueError('De selectie is gewijzigd. Bekijk de selectie opnieuw voordat je verwijdert.')
+                # Delete only previewed files; newly arrived downloads are never removed recursively.
+                for path, signature in files.items():
+                    target = delete_target(str(path.relative_to(root)), root)
+                    stat = target.stat()
+                    if (stat.st_size, stat.st_mtime_ns, stat.st_ino) != signature:
+                        raise ValueError('Een bestand is gewijzigd. Vernieuw en controleer de overgebleven selectie.')
+                    target.unlink()
+                    deleted += 1
+                for directory in sorted(directories, key=lambda p: len(p.parts), reverse=True):
+                    try:
+                        directory.rmdir()
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        # A new download may have arrived; leave nonempty directories intact.
+                        if not directory.is_dir() or not any(directory.iterdir()):
+                            raise
+            if action == 'delete':
+                summary['library'] = library_view(form.get('folder', [''])[0], form.get('sort', ['name'])[0], form.get('dir', ['asc'])[0], root)
+            self.send(json.dumps(summary).encode(), kind='application/json')
+        except (ValueError, OSError, UnicodeError) as error:
+            message = str(error) if isinstance(error, ValueError) else 'Verwijderen kon niet volledig worden uitgevoerd. Vernieuw de bibliotheek.'
+            self.send(json.dumps({'error': message, 'deleted': deleted}).encode(), kind='application/json', status=400)
 
     def do_GET(self):
         if urllib.parse.urlparse(self.path).path == '/favicon.ico':

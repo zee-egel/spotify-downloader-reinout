@@ -7,7 +7,10 @@
       </p>
       <div class="crumbs">${crumbs}</div>
     </div>
-    <a class="link" href="${refresh_url}#files">Vernieuwen</a>
+    <div class="settings-actions">
+      <button type="button" id="cleanup-toggle" aria-pressed="false" aria-controls="library-list cleanup-toolbar">Opschonen</button>
+      <a class="link" href="${refresh_url}#files">Vernieuwen</a>
+    </div>
   </div>
   <form class="controls" method="get" action="/#files">
     <input
@@ -30,7 +33,27 @@
     </select>
     <button type="submit">Sorteren</button>
   </form>
+  <div id="cleanup-toolbar" class="cleanup-toolbar" hidden>
+    <div><strong>Selecteer wat weg mag</strong><p>Mappen tellen inclusief alle inhoud. Niet geselecteerd? Dat blijft staan.</p></div>
+    <div class="cleanup-actions">
+      <label class="cleanup-all"><input type="checkbox" id="cleanup-all" /> Zichtbare resultaten selecteren</label>
+      <span id="cleanup-count" role="status" aria-live="polite">0 geselecteerd</span>
+      <button type="button" id="cleanup-review" class="delete-primary" disabled>Selectie verwijderen…</button>
+    </div>
+  </div>
+  <p id="cleanup-feedback" role="status" aria-live="polite"></p>
   <div class="list" id="library-list">${files}</div>
+  <dialog id="cleanup-dialog" aria-labelledby="cleanup-title" aria-describedby="cleanup-warning">
+    <h2 id="cleanup-title">Selectie definitief verwijderen?</h2>
+    <p id="cleanup-summary"></p>
+    <ul id="cleanup-names"></ul>
+    <p id="cleanup-warning">Dit verwijdert de geselecteerde bestanden van de opslag. Er is geen prullenbak. Niet-geselecteerde bestanden blijven staan. Lopende downloads kunnen later opnieuw verschijnen.</p>
+    <p id="cleanup-error" class="error" role="alert"></p>
+    <div class="settings-actions">
+      <button type="button" id="cleanup-cancel" autofocus>Annuleren</button>
+      <button type="button" id="cleanup-confirm" class="delete-primary">Definitief verwijderen</button>
+    </div>
+  </dialog>
   <details class="section library-activity" id="library-activity">
     <summary>Downloads in deze sessie</summary>
     <div id="library-transfers" class="list"></div>

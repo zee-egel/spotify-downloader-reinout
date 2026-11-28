@@ -109,7 +109,7 @@ function replaceList(node, markup) {
     const row = [...node.querySelectorAll("[data-path]")].find(
       (el) => el.dataset.path === file,
     );
-    [...(row?.querySelectorAll("a, button") || [])]
+    [...(row?.querySelectorAll("a, button, input") || [])]
       .find(
         (el) =>
           el.tagName === active.tagName && el.getAttribute("href") === href,
@@ -528,6 +528,7 @@ function renderLibrary() {
   }
   document.getElementById("library-no-match").hidden =
     !!count || !librarySearch.value;
+  renderCleanup();
   const query = librarySearch.value.trim().toLowerCase();
   const rows = snapshot.transfers.filter(
     (t) => !query || (t.name + " " + t.username).toLowerCase().includes(query),
@@ -557,6 +558,128 @@ document
     libraryLimit += 100;
     renderLibrary();
   });
+const cleanupSelection = new Set();
+let cleanupMode = false, cleanupBusy = false, cleanupPreview = null;
+const cleanupList = document.getElementById("library-list"),
+  cleanupDialog = document.getElementById("cleanup-dialog"),
+  cleanupAll = document.getElementById("cleanup-all"),
+  cleanupReview = document.getElementById("cleanup-review"),
+  cleanupToggle = document.getElementById("cleanup-toggle"),
+  cleanupFeedback = document.getElementById("cleanup-feedback");
+function renderCleanup() {
+  const rows = [...cleanupList.querySelectorAll(".library-row")];
+  const present = new Set(rows.map(row => row.dataset.path));
+  for (const path of cleanupSelection) if (!present.has(path)) cleanupSelection.delete(path);
+  for (const row of rows) {
+    const checked = cleanupSelection.has(row.dataset.path);
+    row.querySelector(".cleanup-checkbox").checked = checked;
+    row.classList.toggle("cleanup-selected", checked);
+  }
+  const visible = rows.filter(row => !row.hidden);
+  const selectedVisible = visible.filter(row => cleanupSelection.has(row.dataset.path)).length;
+  cleanupAll.checked = !!visible.length && selectedVisible === visible.length;
+  cleanupAll.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+  cleanupAll.disabled = !visible.length || cleanupBusy;
+  document.getElementById("cleanup-count").textContent = cleanupSelection.size + " geselecteerd" +
+    (cleanupSelection.size > selectedVisible ? ` (${cleanupSelection.size - selectedVisible} buiten zoekresultaten)` : "");
+  cleanupReview.disabled = !cleanupSelection.size || cleanupBusy;
+  cleanupToggle.disabled = cleanupBusy;
+}
+cleanupToggle.addEventListener("click", () => {
+  cleanupMode = !cleanupMode;
+  cleanupSelection.clear();
+  cleanupList.classList.toggle("cleanup-mode", cleanupMode);
+  document.getElementById("cleanup-toolbar").hidden = !cleanupMode;
+  cleanupToggle.textContent = cleanupMode ? "Klaar met selecteren" : "Opschonen";
+  cleanupToggle.setAttribute("aria-pressed", String(cleanupMode));
+  cleanupFeedback.textContent = "";
+  renderCleanup();
+});
+cleanupList.addEventListener("change", (event) => {
+  if (!event.target.matches(".cleanup-checkbox")) return;
+  const path = event.target.closest(".library-row").dataset.path;
+  if (event.target.checked) cleanupSelection.add(path);
+  else cleanupSelection.delete(path);
+  renderCleanup();
+});
+cleanupAll.addEventListener("change", () => {
+  for (const row of cleanupList.querySelectorAll(".library-row")) {
+    if (row.hidden) continue;
+    if (cleanupAll.checked) cleanupSelection.add(row.dataset.path);
+    else cleanupSelection.delete(row.dataset.path);
+  }
+  renderCleanup();
+});
+async function cleanupRequest(action, paths, fingerprint = "") {
+  const params = new URLSearchParams(location.search);
+  const body = new URLSearchParams({ action, fingerprint, folder: params.get("folder") || "", sort: params.get("sort") || "name", dir: params.get("dir") || "asc" });
+  for (const path of paths) body.append("path", path);
+  const response = await fetch("/cleanup", { method: "POST", body });
+  if (response.status === 401) throw Error("Je sessie is verlopen. Vernieuw de pagina en log opnieuw in.");
+  const result = await response.json();
+  if (!response.ok) throw Error((result.deleted ? result.deleted + " bestanden al verwijderd. " : "") + (result.error || "Opschonen is niet gelukt."));
+  return result;
+}
+cleanupReview.addEventListener("click", async () => {
+  if (cleanupBusy || !cleanupSelection.size) return;
+  cleanupBusy = true;
+  cleanupFeedback.className = "hint";
+  cleanupFeedback.textContent = "Selectie controleren en ruimte berekenen…";
+  renderCleanup();
+  const paths = [...cleanupSelection];
+  try {
+    const preview = await cleanupRequest("preview", paths);
+    cleanupPreview = { paths, ...preview };
+    document.getElementById("cleanup-confirm").disabled = false;
+    document.getElementById("cleanup-summary").textContent = `${preview.files} ${preview.files === 1 ? "bestand" : "bestanden"} · ${preview.folders} ${preview.folders === 1 ? "map" : "mappen"} · ${bytes(preview.bytes)} vrijmaken.`;
+    // Use escaped paths, never HTML from filenames.
+    document.getElementById("cleanup-names").innerHTML = paths.slice(0, 8).map(path => `<li>${esc(path)}</li>`).join("") +
+      (paths.length > 8 ? `<li>En ${paths.length - 8} andere geselecteerde items</li>` : "");
+    document.getElementById("cleanup-error").textContent = "";
+    cleanupFeedback.textContent = "";
+    cleanupDialog.showModal();
+  } catch (error) {
+    cleanupFeedback.className = "error";
+    cleanupFeedback.textContent = error instanceof TypeError ? "Verbinding verbroken. Probeer de selectie opnieuw te controleren." : error.message;
+  } finally {
+    cleanupBusy = false;
+    renderCleanup();
+  }
+});
+document.getElementById("cleanup-cancel").addEventListener("click", () => cleanupDialog.close());
+cleanupDialog.addEventListener("cancel", (event) => { if (cleanupBusy) event.preventDefault(); });
+document.getElementById("cleanup-confirm").addEventListener("click", async () => {
+  if (cleanupBusy || !cleanupPreview) return;
+  const confirm = document.getElementById("cleanup-confirm"), cancel = document.getElementById("cleanup-cancel");
+  cleanupBusy = true;
+  confirm.disabled = cancel.disabled = true;
+  confirm.textContent = "Verwijderen…";
+  cleanupDialog.setAttribute("aria-busy", "true");
+  try {
+    const result = await cleanupRequest("delete", cleanupPreview.paths, cleanupPreview.fingerprint);
+    cleanupSelection.clear();
+    snapshot.library = result.library;
+    renderLibrary();
+    cleanupDialog.close();
+    cleanupFeedback.className = "hint";
+    cleanupFeedback.textContent = `${result.files} bestanden verwijderd · ${bytes(result.bytes)} opgeruimd. Niet-geselecteerde bestanden zijn behouden.`;
+  } catch (error) {
+    document.getElementById("cleanup-error").textContent = error instanceof TypeError ? "Verbinding verbroken. Controleer de bibliotheek voordat je opnieuw verwijdert." : error.message;
+    cleanupPreview = null;
+  } finally {
+    cleanupBusy = false;
+    confirm.disabled = !cleanupPreview;
+    cancel.disabled = false;
+    confirm.textContent = "Definitief verwijderen";
+    cleanupDialog.removeAttribute("aria-busy");
+    renderCleanup();
+  }
+});
+cleanupDialog.addEventListener("close", () => {
+  cleanupPreview = null;
+  document.getElementById("cleanup-confirm").disabled = false;
+  (cleanupSelection.size ? cleanupReview : cleanupToggle).focus({ preventScroll: true });
+});
 renderLibrary();
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {

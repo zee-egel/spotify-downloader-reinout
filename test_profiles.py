@@ -108,10 +108,10 @@ with tempfile.TemporaryDirectory() as temporary:
     assert b'owner.mp3' not in friend_page and b'Owner playlist' not in friend_page
     assert b'friend.mp3' in friend_page
     owner_page = fetch('/', user='admin').read()
-    assert b'owner.mp3' in owner_page and b'profiles' in owner_page
+    assert b'owner.mp3' in owner_page and b'data-path="profiles"' not in owner_page
     rejected('/file?path=../../owner.mp3', 400)
     rejected('/file?path=escape', 400)
-    assert fetch('/file?path=profiles/extra/friend.mp3', user='admin').read() == b'friend file'
+    rejected('/file?path=profiles/extra/friend.mp3', 400, user='admin')
     rejected('/delete', 400, form={'path': '../../owner.mp3'})
     rejected('/delete', 400, user='admin', form={'path': 'profiles'})
     assert fetch('/file?path=friend.mp3').read() == b'friend file'
@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory() as temporary:
     assert b'owner.mp3' in fetch('/transfers', user='admin').read()
     assert b'friend.mp3' in fetch('/transfers', user='admin').read()
     assert b'hidden.mp3' in fetch('/transfers', user='admin').read()
-    assert b'No transfers' in fetch('/transfers').read()
+    assert b'Nog geen downloads' in fetch('/transfers').read()
     rejected('/profile/telegram', 403, form={'token': '123:bot-secret', 'chat': '123'}, origin=False)
     rejected('/profile/telegram', 400, form={'token': 'https://evil.example', 'chat': '123'})
     assert fetch('/profile/telegram', form={'token': '123:bot-secret', 'chat': '123'}).status == 200
