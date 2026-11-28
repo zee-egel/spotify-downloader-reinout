@@ -37,25 +37,27 @@ Een betaald Developer-lidmaatschap en een aangemeld Apple-account in Xcode met d
 ```sh
 xcodebuild -project native/DiscSituation.xcodeproj -scheme DiscSituation \
   -configuration Release -destination 'generic/platform=iOS' \
-  -archivePath native/build/DiscSituation.xcarchive \
+  -archivePath native/build/Bandje.xcarchive \
   DEVELOPMENT_TEAM=RSBZ44PQAS -allowProvisioningUpdates archive
 
 # Optioneel: lokale App Store-distributie-IPA exporteren
-xcodebuild -exportArchive -archivePath native/build/DiscSituation.xcarchive \
+xcodebuild -exportArchive -archivePath native/build/Bandje.xcarchive \
   -exportOptionsPlist native/ExportOptions.plist \
-  -exportPath native/build/testflight -allowProvisioningUpdates
+  -exportPath native/build/bandje-testflight -allowProvisioningUpdates
 
 # Uploadconfiguratie genereren en naar App Store Connect uploaden
 plutil -replace destination -string upload -o native/build/UploadOptions.plist \
   native/ExportOptions.plist
-xcodebuild -exportArchive -archivePath native/build/DiscSituation.xcarchive \
+xcodebuild -exportArchive -archivePath native/build/Bandje.xcarchive \
   -exportOptionsPlist native/build/UploadOptions.plist \
-  -exportPath native/build/upload -allowProvisioningUpdates
+  -exportPath native/build/bandje-upload -allowProvisioningUpdates
 ```
 
 Na succesvolle upload en verwerking door Apple: open de app in App Store Connect → TestFlight, voeg de build toe aan een interne testgroep en voeg je eigen App Store Connect-gebruiker toe als tester. Installeer TestFlight op je iPhone en accepteer de uitnodiging. Externe testers hebben doorgaans eerst Beta App Review nodig.
 
-De eerste upload op 28 november 2026 was geblokkeerd door een ontbrekend App Store Connect-apprecord. Na de rebranding heet de geëxporteerde IPA `Bandje.ipa`; alleen een succesvolle upload bevestigt dat Apple de nieuwe build heeft ontvangen. De backend moet ook bijgewerkt zijn voordat geauthenticeerd gebruik tegen productie kan worden geverifieerd.
+Status op 28 november 2026: Bandje versie 1.0, build 1, succesvol ondertekend en naar App Store Connect geüpload. Apple meldt “Uploaded package is processing” en “Upload succeeded”; verwerking en toewijzing aan een TestFlight-testgroep zijn nog niet geverifieerd. De lokale distributie-IPA staat in `native/build/bandje-testflight/Bandje.ipa`.
+
+De website inclusief native API- en albumcover-updates is met toestemming gedeployed naar de bestaande Railway-dienst op `https://dj.reinout.dance` (deployment `abaa9a53-3e9e-4f79-9eb9-9cec9f762679`, status SUCCESS). Publiek gecontroleerd: `/health` → 200, cassette-icoon → 200, dashboard zonder login → 401 met realm Bandje. De dienstlog bevestigt een Soulseek-login en een geauthenticeerd `/api/status`-request met 200; een volledige import/download via de iPhone is hiermee nog niet getest.
 
 ## Backend eerst bijwerken
 
@@ -74,6 +76,17 @@ Deploy de gewijzigde `app.py` via de bestaande deploymentprocedure. Geen nieuwe 
 De webinterface blijft werken. Native POST-verzoeken gebruiken dezelfde Origin-controle en Basic auth als de webclient. Native verbindingen zijn uitsluitend HTTPS; er is geen ATS-uitzondering. Login staat in de device-local Keychain, niet in UserDefaults. Redirects van geauthenticeerde requests worden niet gevolgd. De client herhaalt imports/verwijderingen niet automatisch na een onzekere netwerkfout.
 
 ## Bediening en bewuste grenzen
+
+### iPhone-bediening
+
+- Eén native navigatietitel per scherm; mappen en detailvensters hebben een compacte titel. Bibliotheekzoeken blijft direct bereikbaar en zoekt in bestandsnaam, tracktitel en artiest. Via het optiemenu kun je sorteren op naam of wijzigingsdatum en selecteren om te verwijderen; zoek/sorteerbereik blijft de geladen pagina's in de huidige map.
+- Lang indrukken op een collectie of track activeert Verwijdermodus: covers wiebelen en tonen rode minknoppen. Verminder beweging schakelt het wiebelen uit. Klaar verlaat de modus; het optiemenu en een toegankelijkheidsactie bieden dezelfde ingang zonder lang indrukken. Selecteren toont onderaan een vaste verwijderactie met aantallen, gevolgd door de bestaande serverpreview en expliciete bevestiging. Vanuit een geopende map is Verwijder deze map beschikbaar; ook een lege playlistmap kan volledig weg, waarna het scherm teruggaat naar de bovenliggende map. Een lege bibliotheek biedt een directe route naar Importeren; laadfouten blijven onderscheiden van een lege map.
+- Imports hebben een native plakknop, geschikt toetsenbord, een duidelijke startactie en na ontvangst een knop naar Downloads. Er wordt niet automatisch opnieuw ingediend na een onzekere netwerkfout.
+- Downloads scheidt Actief, Mislukt, Gereed en Alles; recente imports blijven bovenaan bereikbaar, maximaal drie voordat je alle imports opent. Een verwerkte import wordt niet gelijkgesteld aan een volledig geslaagde download. Transfer-rijen gebruiken stabiele server-ID's.
+- Bestanden ophalen toont een statusbalk; het resultaatvenster maakt duidelijk dat je een tijdelijke kopie nog moet bewaren of delen. De primaire actie is Bewaar in Bestanden. Uitloggen vraagt bevestiging, login heeft toetsenbordnavigatie en geavanceerde serverinstellingen zijn ingeklapt.
+- Dynamic Type blijft actief: collecties gaan naar één kolom en downloadfilters naar een menu bij toegankelijkheidstekstgroottes; download- en importrijen stapelen dan verticaal.
+
+Controles voor deze verbetering: Swift-contractchecks voor metadatazoeken en de vier downloadfilters; CLI-builds voor iOS en macOS; simulatorbeelden met geïsoleerde testgegevens voor bibliotheek, imports, downloads, lege bibliotheek, donkere modus en grote tekst. De testgegevens staan uitsluitend in een tijdelijke kopie buiten de repository; Release-builds gebruiken de echte HTTPS-client. Een volledige geautomatiseerde tap-/VoiceOver-test op een fysieke iPhone is niet uitgevoerd.
 
 - iPhone: tabs; macOS: native zijbalk. Bibliotheek: collectiemappen met vierkante tegels, tracklijsten, zoeken en paginering. Een map is niet per definitie een album.
 - Bestaande Spotify-tags en cover-URL's worden gebruikt wanneer een getagd bestand exact aan een import gekoppeld is. Geen metadata raden uit bestandsnamen; zonder gegevens gebruikt de app SF Symbols. Apple Music-assets zijn niet gekopieerd.

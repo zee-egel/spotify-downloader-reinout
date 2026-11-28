@@ -33,6 +33,7 @@ struct BandjeApp: App {
 
 @MainActor
 final class MusicStore: ObservableObject {
+    @Published var destination: Destination = .library
     @Published var credentials = Keychain.load() ?? Credentials()
     @Published var profile: Profile?
     @Published var status = ServerStatus()
@@ -50,6 +51,7 @@ final class MusicStore: ObservableObject {
             try Keychain.save(accountCredentials)
             credentials = accountCredentials
             profile = account
+            destination = .library
             error = nil
         } catch { self.error = error.localizedDescription }
     }

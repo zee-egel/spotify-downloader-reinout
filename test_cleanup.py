@@ -94,6 +94,19 @@ def check(browser=False):
             if browser:
                 check_browser(base, root)
             assert (root / 'profiles' / 'extra' / 'private.mp3').read_bytes() == b'private'
+            # Deleting a whole collection removes its directory, not just its tracks.
+            (root / 'whole-playlist').mkdir()
+            (root / 'whole-playlist' / 'track.mp3').write_bytes(b'audio')
+            _, preview = request(['whole-playlist'])
+            assert preview['files'] == 1 and preview['folders'] == 1
+            assert request(['whole-playlist'], 'delete', preview['fingerprint'])[0] == 200
+            assert not (root / 'whole-playlist').exists() and (root / 'keep.mp3').exists()
+            # A directory left empty after deleting individual tracks is deletable too.
+            (root / 'empty-playlist').mkdir()
+            _, preview = request(['empty-playlist'])
+            assert preview['files'] == 0 and preview['folders'] == 1
+            assert request(['empty-playlist'], 'delete', preview['fingerprint'])[0] == 200
+            assert not (root / 'empty-playlist').exists()
         finally:
             server.shutdown()
             server.server_close()

@@ -2,54 +2,52 @@ import SwiftUI
 
 struct DownloadsView: View {
     @EnvironmentObject private var store: MusicStore
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var search = ""
-    @State private var filter = "Actief"
+    @State private var filter = DownloadFilter.active
     @State private var limit = 100
     @State private var clearConfirmation = false
     @State private var error: String?
 
+    private var runs: [ImportRun] {
+        store.status.runs.filter { search.isEmpty || ($0.name ?? "").localizedCaseInsensitiveContains(search) }
+    }
+
     private var transfers: [Transfer] {
         store.status.transfers.filter {
-            (filter == "Alles" || (filter == "Gereed" ? $0.kind == "completed" : $0.kind != "completed")) &&
+            filter.includes($0) &&
             (search.isEmpty || [$0.name, $0.artist ?? "", $0.title ?? ""].joined(separator: " ").localizedCaseInsensitiveContains(search))
         }
     }
 
     var body: some View {
         List {
-            if let error = error ?? store.error { Text(error).foregroundStyle(.red) }
-            if let warning = store.status.error { Text(warning).foregroundStyle(.secondary) }
-            Section("Recente imports") {
-                ForEach(store.status.runs.filter { search.isEmpty || ($0.name ?? "").localizedCaseInsensitiveContains(search) }, id: \.identity) { run in
-                    NavigationLink {
-                        ImportDetailView(identity: run.identity)
-                    } label: {
-                        HStack(spacing: 14) {
-                            Artwork(folder: true, url: run.artworkURL).frame(width: 56, height: 56)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(run.name ?? "Muziekimport").font(.headline)
-                                Text(run.finished ? "Afgerond" : statusLabel(run.phase)).foregroundStyle(.secondary)
-                                if let total = run.total, total > 0 {
-                                    ProgressView(value: Double(run.handled), total: Double(total))
-                                    Text("\(run.handled) van \(total) verwerkt").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }.padding(.vertical, 6)
-                    }
-                }
-                if store.status.runs.isEmpty { Text("Plak een muzieklink bij Importeren om te beginnen.").foregroundStyle(.secondary) }
+            if let error = error ?? store.error {
+                Label(error, systemImage: "wifi.exclamationmark").font(.callout).foregroundStyle(.red)
             }
+            if let warning = store.status.error {
+                Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
+            }
+            if !runs.isEmpty { recentImports }
             Section {
-                Picker("Toon", selection: $filter) {
-                    ForEach(["Actief", "Gereed", "Alles"], id: \.self) { Text($0) }
-                }.pickerStyle(.segmented)
-                ForEach(Array(transfers.prefix(limit).enumerated()), id: \.offset) { _, transfer in
-                    HStack(alignment: .top, spacing: 14) {
+                if typeSize.isAccessibilitySize {
+                    filterPicker.pickerStyle(.menu)
+                } else {
+                    filterPicker.pickerStyle(.segmented)
+                }
+                ForEach(transfers.prefix(limit)) { transfer in
+                    (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))) {
                         Artwork(folder: false, url: transfer.artworkURL).frame(width: 56, height: 56)
                         VStack(alignment: .leading, spacing: 6) {
-                        Text(transfer.title?.isEmpty == false ? transfer.title! : transfer.name).font(.headline)
-                        if let artist = transfer.artist, !artist.isEmpty { Text(artist).foregroundStyle(.secondary) }
-                        Text(statusLabel(transfer.kind)).font(.caption).foregroundStyle(.secondary)
+                        Text(transfer.displayTitle).font(.headline)
+                        if let artist = transfer.artist, !artist.isEmpty { Text(artist).font(.subheadline).foregroundStyle(.secondary) }
+                        HStack {
+                            Label(statusLabel(transfer.kind), systemImage: transfer.kind == "failed" ? "exclamationmark.circle" : transfer.kind == "completed" ? "checkmark.circle" : "arrow.down.circle")
+                            if transfer.kind == "downloading" {
+                                Spacer()
+                                Text("\(Int(transfer.percent))%").monospacedDigit()
+                            }
+                        }.font(.caption).foregroundStyle(transfer.kind == "failed" ? .red : .secondary)
                         if transfer.kind == "downloading" {
                             ProgressView(value: transfer.percent, total: 100)
                         }
@@ -58,18 +56,86 @@ struct DownloadsView: View {
                     }.padding(.vertical, 6)
                 }
                 if transfers.count > limit { Button("Meer laden") { limit += 100 } }
-                if transfers.isEmpty { Text("Geen downloads in deze weergave.").foregroundStyle(.secondary) }
-            } header: { Text("Downloads · \(transfers.count)") }
+                if transfers.isEmpty {
+                    ContentUnavailableView {
+                        Label(search.isEmpty ? "Geen \(filter == .active ? "actieve downloads" : filter == .failed ? "mislukte downloads" : "downloads")" : "Niets gevonden", systemImage: search.isEmpty ? "tray" : "magnifyingglass")
+                    } description: {
+                        Text(search.isEmpty ? "Downloads gebeuren op je server. Afgeronde bestanden vind je in Bibliotheek." : "Probeer een andere titel of artiest, of kies Alles.")
+                    } actions: {
+                        #if os(iOS)
+                        if search.isEmpty && filter != .failed {
+                            Button(filter == .completed ? "Open bibliotheek" : "Muziek importeren") {
+                                store.destination = filter == .completed ? .library : .add
+                            }
+                        }
+                        #endif
+                    }
+                }
+            } header: { Text("Bestandsoverdrachten · \(transfers.count)") }
+              footer: {
+                  if filter == .failed && !transfers.isEmpty {
+                      Text("Open de bijbehorende import voor details. Controleer de bibliotheek voordat je een link opnieuw importeert.")
+                  }
+              }
         }
         .navigationTitle("Downloads")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.large)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
         .searchable(text: $search, prompt: "Zoek imports en downloads")
         .refreshable { await store.refresh() }
-        .toolbar { Button("Importgeschiedenis verbergen", systemImage: "clock.badge.xmark") { clearConfirmation = true } }
-        .confirmationDialog("Importgeschiedenis verbergen? Bestanden en lopende downloads blijven behouden.", isPresented: $clearConfirmation) {
+        .toolbar {
+            Menu {
+                Button("Vernieuwen", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
+                Button("Importgeschiedenis verbergen", systemImage: "clock.badge.xmark", role: .destructive) { clearConfirmation = true }
+                    .disabled(store.status.runs.isEmpty)
+            } label: { Label("Downloadopties", systemImage: "ellipsis.circle") }
+        }
+        .onChange(of: filter) { _, _ in limit = 100 }
+        .onChange(of: search) { _, _ in limit = 100 }
+        .confirmationDialog("Importgeschiedenis verbergen?", isPresented: $clearConfirmation, titleVisibility: .visible) {
             Button("Geschiedenis verbergen", role: .destructive) {
                 Task {
                     do { let _ = try await store.action("clear-history"); await store.refresh() }
                     catch { self.error = error.localizedDescription }
+                }
+            }
+            Button("Annuleren", role: .cancel) {}
+        } message: {
+            Text("Bestanden en lopende downloads blijven behouden.")
+        }
+    }
+
+    private var filterPicker: some View {
+        Picker("Toon", selection: $filter) {
+            ForEach(DownloadFilter.allCases) { Text($0.rawValue).tag($0) }
+        }
+    }
+
+    private var recentImports: some View {
+        Section("Recente imports") {
+            ForEach(runs.prefix(3), id: \.identity) { run in
+                NavigationLink { ImportDetailView(identity: run.identity) } label: {
+                    (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))) {
+                        Artwork(folder: true, url: run.artworkURL).frame(width: 48, height: 48)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(run.name ?? "Muziekimport").font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            Text(run.finished ? "Verwerkt · bekijk het resultaat" : statusLabel(run.phase))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            if let total = run.total, total > 0 {
+                                ProgressView(value: Double(run.handled), total: Double(total))
+                                Text("\(run.handled) van \(total) verwerkt").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }.padding(.vertical, 4)
+                }
+            }
+            if runs.count > 3 {
+                NavigationLink("Alle imports (\(runs.count))") {
+                    List(runs, id: \.identity) { run in
+                        NavigationLink(run.name ?? "Muziekimport") { ImportDetailView(identity: run.identity) }
+                    }.navigationTitle("Imports")
                 }
             }
         }
@@ -84,8 +150,25 @@ struct ImportDetailView: View {
         List {
             if let run = store.status.runs.first(where: { $0.identity == identity }) {
                 Section {
-                    Text(run.name ?? "Muziekimport").font(.title2.bold())
-                    Text(run.finished ? "Afgerond" : statusLabel(run.phase)).foregroundStyle(.secondary)
+                    HStack(spacing: 14) {
+                        Artwork(folder: true, url: run.artworkURL).frame(width: 64, height: 64)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(run.name ?? "Muziekimport").font(.headline)
+                            Text(run.finished ? "Verwerking afgerond" : statusLabel(run.phase)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let total = run.total, total > 0 {
+                        ProgressView(value: Double(run.handled), total: Double(total))
+                        Text("\(run.handled) van \(total) verwerkt. Verwerkt betekent niet dat elk nummer is gedownload.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    #if os(iOS)
+                    Button("Open bibliotheek", systemImage: "music.note.house") { store.destination = .library }
+                    #endif
+                }
+                if run.tracks.isEmpty {
+                    Text(run.finished ? "Er zijn geen trackdetails beschikbaar voor deze import." : "De server leest de muzieklink uit. Je kunt de app gerust sluiten; het werk loopt door.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
                 ForEach(Array(run.tracks.enumerated()), id: \.offset) { _, track in
                     HStack(alignment: .top, spacing: 14) {
@@ -101,7 +184,11 @@ struct ImportDetailView: View {
                     }.padding(.vertical, 6)
                 }
             } else { Text("Deze import staat niet meer in de recente geschiedenis.") }
-        }.navigationTitle("Import")
+        }.navigationTitle("Importdetails")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .refreshable { await store.refresh() }
     }
 }
 
@@ -111,40 +198,83 @@ struct ImportView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var error: String?
+    @FocusState private var linkFocused: Bool
 
     var body: some View {
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 12) {
-                    Image(systemName: "tape.fill").font(.system(size: 56)).foregroundStyle(Color("AccentColor")).accessibilityHidden(true)
-                    Text("Maak ruimte voor nieuwe muziek.").font(.largeTitle.bold())
-                    Text("Plak een Spotify-track, album of playlist, een YouTube-video of een SoundCloud-track. Je server doet de rest.").foregroundStyle(.secondary)
-                }.padding(.vertical)
-                TextField("Muzieklink", text: $link)
+                TextField("Plak je muzieklink", text: $link, axis: .vertical)
+                    .lineLimit(2...4).focused($linkFocused)
                     #if os(iOS)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     #endif
-                Button {
-                    busy = true; error = nil; message = nil
-                    Task {
-                        defer { busy = false }
-                        do {
-                            let _ = try await store.action("submit", form: [.init(name: "url", value: link.trimmingCharacters(in: .whitespacesAndNewlines))])
-                            link = ""; message = "Import gestart. Bekijk de voortgang bij Downloads."
-                            await store.refresh()
-                        } catch { self.error = error.localizedDescription + " Controleer Downloads voordat je opnieuw importeert." }
-                    }
-                } label: {
-                    Label(busy ? "Import starten…" : "Voeg muziek toe", systemImage: "plus")
-                }.buttonStyle(.borderedProminent).disabled(busy || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if busy { ProgressView() }
-                if let message { Text(message).foregroundStyle(.green) }
-                if let error { Text(error).foregroundStyle(.red) }
+                    .accessibilityLabel("Muzieklink")
+                    .disabled(busy)
+                #if os(iOS)
+                PasteButton(payloadType: String.self) { values in
+                    if let value = values.first { link = value.trimmingCharacters(in: .whitespacesAndNewlines) }
+                }.disabled(busy)
+                #endif
+                Button { submit() } label: {
+                    HStack {
+                        if busy { ProgressView() } else { Image(systemName: "plus.circle.fill") }
+                        Text(busy ? "Import starten…" : "Start import")
+                    }.frame(maxWidth: .infinity).frame(minHeight: 30)
+                }.buttonStyle(.borderedProminent).controlSize(.large)
+                    .disabled(busy || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } header: {
+                Text("Muzieklink")
+            } footer: {
+                Text("Spotify: track, album of playlist. YouTube en SoundCloud: een losse video of track.")
             }
-            Section {
-                Text("Downloads lopen door op je bestaande backend, ook als deze app gesloten is. Importeer alleen muziek die je mag downloaden.").font(.footnote).foregroundStyle(.secondary)
+            if let message {
+                Section {
+                    Label(message, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    #if os(iOS)
+                    Button("Bekijk voortgang", systemImage: "arrow.down.circle") { store.destination = .downloads }
+                    #else
+                    NavigationLink("Bekijk voortgang") { DownloadsView() }
+                    #endif
+                }
+            }
+            if let error {
+                Section {
+                    Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                    #if os(iOS)
+                    Button("Controleer downloads") { store.destination = .downloads }
+                    #endif
+                }
+            }
+            Section("Goed om te weten") {
+                Label("Je server downloadt de muziek, ook als je deze app sluit.", systemImage: "server.rack")
+                Label("Klaar? Open Bibliotheek om bestanden te bewaren of te delen.", systemImage: "folder")
+                Text("Importeer alleen muziek die je mag downloaden.").font(.footnote).foregroundStyle(.secondary)
             }
         }.formStyle(.grouped).navigationTitle("Importeren")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.large)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Klaar") { linkFocused = false }
+            }
+        }
+        #endif
+    }
+
+    private func submit() {
+        guard !busy else { return }
+        busy = true; error = nil; message = nil; linkFocused = false
+        let submittedLink = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            defer { busy = false }
+            do {
+                let _ = try await store.action("submit", form: [.init(name: "url", value: submittedLink)])
+                link = ""; message = "Import ontvangen door de server."
+                await store.refresh()
+            } catch { self.error = error.localizedDescription + " Controleer Downloads voordat je opnieuw importeert." }
+        }
     }
 }
 
@@ -157,13 +287,14 @@ struct AccountView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var message: String?
+    @State private var logoutConfirmation = false
 
     var body: some View {
         Form {
-            Section("Account") {
+            Section {
                 Label(store.profile?.username ?? "", systemImage: "person.crop.circle.fill")
-                Text(store.credentials.server).foregroundStyle(.secondary)
-                Button("Uitloggen", role: .destructive) { store.logout() }.disabled(busy)
+                LabeledContent("Server", value: URL(string: store.credentials.server)?.host ?? store.credentials.server)
+                    .font(.subheadline)
             }
             Section("Weergave") {
                 Picker("Thema", selection: $appearance) {
@@ -191,7 +322,13 @@ struct AccountView: View {
             Section("Telegram") {
                 Text(store.profile?.telegramName.map { "Verbonden met @\($0)" } ?? "Niet verbonden")
                 SecureField("Bottoken (leeg = huidig token behouden)", text: $token)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    #endif
                 TextField("Chat-ID", text: $chat)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.numbersAndPunctuation)
+                    #endif
                 Button("Opslaan") {
                     perform("profile/telegram", form: [.init(name: "token", value: token), .init(name: "chat", value: chat)]) { _ in token = "" }
                 }.disabled(busy)
@@ -206,9 +343,25 @@ struct AccountView: View {
                 if let error { Text(error).foregroundStyle(.red) }
                 if let message { Text(message).foregroundStyle(.secondary) }
             }
+            Section {
+                Button("Uitloggen", role: .destructive) { logoutConfirmation = true }.disabled(busy)
+            } footer: {
+                Text("Bandje · Je muziek, goed bewaard.")
+            }
         }
         .formStyle(.grouped).navigationTitle("Account")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.large)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
+        .refreshable { await refresh() }
         .task { await refresh() }
+        .confirmationDialog("Uitloggen bij Bandje?", isPresented: $logoutConfirmation, titleVisibility: .visible) {
+            Button("Uitloggen", role: .destructive) { store.logout() }
+            Button("Annuleren", role: .cancel) {}
+        } message: {
+            Text("Je muziek blijft op de server staan. Je hebt je accountgegevens nodig om opnieuw in te loggen.")
+        }
     }
 
     private func refresh() async {

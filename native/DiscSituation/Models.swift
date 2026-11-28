@@ -7,6 +7,11 @@ struct LibraryPage: Decodable {
     let nextOffset: Int?
 }
 
+enum LibrarySort: String, CaseIterable, Identifiable {
+    case name = "Naam", recent = "Recent gewijzigd"
+    var id: Self { self }
+}
+
 struct LibraryEntry: Decodable, Identifiable {
     let path: String
     let name: String
@@ -17,7 +22,10 @@ struct LibraryEntry: Decodable, Identifiable {
     let artist: String?
     let coverUrl: String?
     var id: String { path }
-    var displayTitle: String { title ?? (isFolder ? name : (name as NSString).deletingPathExtension) }
+    var displayTitle: String { title?.isEmpty == false ? title! : (isFolder ? name : (name as NSString).deletingPathExtension) }
+    func matches(_ search: String) -> Bool {
+        search.isEmpty || [name, displayTitle, artist ?? ""].joined(separator: " ").localizedCaseInsensitiveContains(search)
+    }
     var artworkURL: URL? {
         spotifyArtworkURL(coverUrl)
     }
@@ -53,7 +61,7 @@ struct ImportTrack: Decodable {
     var artworkURL: URL? { spotifyArtworkURL(coverUrl) }
 }
 
-struct Transfer: Decodable {
+struct Transfer: Decodable, Identifiable {
     let id: String
     let name: String
     let kind: String
@@ -62,7 +70,22 @@ struct Transfer: Decodable {
     let artist: String?
     let title: String?
     let coverUrl: String?
+    var displayTitle: String { title?.isEmpty == false ? title! : name }
     var artworkURL: URL? { spotifyArtworkURL(coverUrl) }
+}
+
+enum DownloadFilter: String, CaseIterable, Identifiable {
+    case active = "Actief", failed = "Mislukt", completed = "Gereed", all = "Alles"
+    var id: Self { self }
+
+    func includes(_ transfer: Transfer) -> Bool {
+        switch self {
+        case .active: return transfer.kind != "completed" && transfer.kind != "failed"
+        case .failed: return transfer.kind == "failed"
+        case .completed: return transfer.kind == "completed"
+        case .all: return true
+        }
+    }
 }
 
 func spotifyArtworkURL(_ value: String?) -> URL? {
@@ -95,7 +118,8 @@ func statusLabel(_ value: String) -> String {
     case "downloading", "youtube downloading": return "Downloaden"
     case "resolving", "submitting", "submitted": return "Muzieklink uitlezen"
     case "queued locally", "queued remotely", "queued", "youtube waiting": return "In de wachtrij"
-    case "unavailable", "failed", "no match", "search error", "search timeout": return "Niet beschikbaar"
+    case "failed": return "Mislukt"
+    case "unavailable", "no match", "search error", "search timeout": return "Niet beschikbaar"
     case "needs review": return "Controleren"
     case "final": return "Afgerond"
     case "trying another source", "youtube searching": return "Andere bron zoeken"

@@ -30,6 +30,15 @@ struct ContractChecks {
         }
         let track = try JSONDecoder().decode(ImportTrack.self, from: Data(#"{"title":"Song","artist":"Artist","status":"completed","reason":"","percent":100,"coverUrl":"https://i.scdn.co/image/album"}"#.utf8))
         assert(track.artworkURL?.host == "i.scdn.co")
+        let tagged = try JSONDecoder().decode(LibraryEntry.self, from: Data(#"{"path":"set/track.mp3","name":"track.mp3","isFolder":false,"bytes":5,"modified":0,"title":"Night Drive","artist":"Bandje DJ"}"#.utf8))
+        assert(tagged.matches("night") && tagged.matches("bandje dj") && tagged.matches("track.mp3"))
+        assert(!tagged.matches("missing"))
+        let transfers = try JSONDecoder().decode([Transfer].self, from: Data(#"[{"id":"a","name":"one.mp3","kind":"downloading","percent":42,"error":""},{"id":"b","name":"two.mp3","kind":"failed","percent":0,"error":"Offline"},{"id":"c","name":"three.mp3","kind":"completed","percent":100,"error":""}]"#.utf8))
+        assert(transfers.filter(DownloadFilter.active.includes).map(\.id) == ["a"])
+        assert(transfers.filter(DownloadFilter.failed.includes).map(\.id) == ["b"])
+        assert(transfers.filter(DownloadFilter.completed.includes).map(\.id) == ["c"])
+        assert(transfers.filter(DownloadFilter.all.includes).count == 3)
+        assert(statusLabel("failed") == "Mislukt")
         print("Swift contract checks passed")
     }
 }
