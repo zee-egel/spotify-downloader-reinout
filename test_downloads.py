@@ -35,7 +35,7 @@ def check_download_context():
         assert len(visible) == 1 and visible[0]['importName'] == 'Private playlist'
 
 
-def check_browser():
+def check_browser(browser_name='chromium'):
     """Optional: python3 test_downloads.py --browser (requires Playwright)."""
     from playwright.sync_api import sync_playwright
 
@@ -55,7 +55,7 @@ def check_browser():
     body += render_html('initial-state', state=json.dumps(state)) + render_html('script', source='/ui.js')
     markup = app.page(body).decode()
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = getattr(p, browser_name).launch()
         page = browser.new_page(viewport={'width': 1440, 'height': 1000})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -82,6 +82,28 @@ def check_browser():
         assert page.locator('html').get_attribute('data-theme') == 'dark'
         page.emulate_media(color_scheme='light')
         page.wait_for_function('document.documentElement.dataset.theme === "light"')
+        # All dropdowns, including compact theme/pagination controls, reserve an
+        # inset chevron slot rather than relying on the browser's edge-hugging arrow.
+        for width in (1440, 390):
+            page.set_viewport_size({'width': width, 'height': 1000})
+            for theme in ('light', 'dark'):
+                page.locator('#theme').select_option(theme)
+                for select in page.locator('select').all():
+                    style = select.evaluate('''el => {
+                        const s = getComputedStyle(el);
+                        return {appearance: s.appearance, padding: parseFloat(s.paddingRight),
+                                image: s.backgroundImage, position: s.backgroundPositionX,
+                                size: s.backgroundSize, minHeight: parseFloat(s.minHeight)};
+                    }''')
+                    assert style['appearance'] == 'none' and style['padding'] == 42, style
+                    assert 'data:image/svg+xml' in style['image'] and '13px' in style['position'], style
+                    assert style['size'] == '16px 16px' and style['minHeight'] >= 44, style
+        if browser_name == 'chromium':
+            page.emulate_media(forced_colors='active')
+            assert page.locator('#theme').evaluate('el => getComputedStyle(el).appearance') == 'auto'
+            assert page.locator('#theme').evaluate('el => getComputedStyle(el).backgroundImage') == 'none'
+            page.emulate_media(forced_colors='none')
+        page.set_viewport_size({'width': 1440, 'height': 1000})
         page.locator('#theme').select_option('dark')
         page.reload()
         assert page.locator('html').get_attribute('data-theme') == 'dark'
@@ -158,4 +180,4 @@ if __name__ == '__main__':
     check_download_context()
     print('Download context checks passed')
     if '--browser' in sys.argv:
-        check_browser()
+        check_browser('webkit' if '--webkit' in sys.argv else 'chromium')

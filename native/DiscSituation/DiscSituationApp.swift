@@ -13,18 +13,36 @@ struct BandjeApp: App {
                 .preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
                 .frame(minWidth: minimumWidth, minHeight: minimumHeight)
         }
+        #if os(macOS)
+        .defaultSize(width: 1180, height: 800)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Muziek toevoegen") { store.destination = .add }
+                    .keyboardShortcut("n", modifiers: .command).disabled(store.profile == nil)
+            }
+            CommandMenu("Bandje") {
+                Button("Bibliotheek") { store.destination = .library }.keyboardShortcut("1", modifiers: .command)
+                Button("Downloads") { store.destination = .downloads }.keyboardShortcut("2", modifiers: .command)
+                Button("Importeren") { store.destination = .add }.keyboardShortcut("3", modifiers: .command)
+                Button("Account") { store.destination = .settings }.keyboardShortcut("4", modifiers: .command)
+                Divider()
+                Button("Vernieuw downloadstatus") { Task { await store.refresh() } }
+                    .keyboardShortcut("r", modifiers: .command).disabled(store.profile == nil)
+            }
+        }
+        #endif
     }
 
     private var minimumWidth: CGFloat? {
         #if os(macOS)
-        780
+        940
         #else
         nil
         #endif
     }
     private var minimumHeight: CGFloat? {
         #if os(macOS)
-        560
+        640
         #else
         nil
         #endif

@@ -16,23 +16,18 @@ enum Destination: String, CaseIterable, Identifiable {
 struct RootView: View {
     @EnvironmentObject private var store: MusicStore
     @Environment(\.scenePhase) private var phase
-    @State private var destination: Destination? = .library
 
     var body: some View {
         Group {
             if store.profile == nil {
+                #if os(macOS)
+                MacLoginView()
+                #else
                 LoginView()
+                #endif
             } else {
                 #if os(macOS)
-                NavigationSplitView {
-                    List(Destination.allCases, selection: $destination) { item in
-                        Label(item.rawValue, systemImage: item.icon).tag(item)
-                    }
-                    .navigationTitle("Bandje")
-                    .navigationSplitViewColumnWidth(min: 190, ideal: 220)
-                } detail: {
-                    NavigationStack { content(destination ?? .library) }
-                }
+                MacWorkspaceView()
                 #else
                 TabView(selection: $store.destination) {
                     ForEach(Destination.allCases) { item in
@@ -79,7 +74,6 @@ struct LoginView: View {
                     .accessibilityHidden(true)
                 VStack(spacing: 8) {
                     Text("Bandje").font(.largeTitle.bold())
-                    Text("Je muziek, goed bewaard.").foregroundStyle(.secondary)
                 }
                 VStack(spacing: 16) {
                     TextField("Gebruikersnaam", text: $store.credentials.username)
@@ -107,8 +101,6 @@ struct LoginView: View {
                         #endif
                         .padding(.top, 8)
                 }.font(.subheadline).disabled(store.busy)
-                Text("Gebruik je bestaande dashboardaccount. Je wachtwoord wordt alleen in de sleutelhanger op dit apparaat bewaard.")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(32).frame(maxWidth: 440).frame(maxWidth: .infinity)
         }
@@ -202,39 +194,26 @@ struct LibraryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                #if os(macOS)
+                MacLibraryHeader(title: title, total: total, loading: loading)
+                #else
                 if !loading && total > 0 {
-                    Text(search.isEmpty ? "\(total) items op je server" : "\(visible.count) resultaten in geladen items")
+                    Text(search.isEmpty ? "\(total) items" : "\(visible.count) resultaten")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
+                #endif
                 if let error {
                     Label(error, systemImage: "exclamationmark.circle")
                         .font(.callout).foregroundStyle(.red).textSelection(.enabled)
                     Button("Opnieuw laden", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(busy)
                 }
-                if selecting {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label("Verwijdermodus", systemImage: "trash").font(.headline).foregroundStyle(.red)
-                        Text("Tik op een min om een map of nummer te verwijderen, of selecteer meerdere items.")
-                            .font(.subheadline)
-                        Text("Niet geselecteerd blijft staan. Mappen tellen inclusief alle inhoud.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        Button("Zichtbare resultaten selecteren") { selection.formUnion(visible.map(\.path)) }
-                        Button("Selectie wissen") { selection.removeAll() }.disabled(selection.isEmpty)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding()
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-                }
                 if loading { ProgressView("Bibliotheek laden…") }
                 if !loading && visible.isEmpty && error == nil {
                     ContentUnavailableView {
                         Label(search.isEmpty ? "Deze map is nog leeg" : "Geen resultaten", systemImage: search.isEmpty ? "music.note.list" : "magnifyingglass")
-                    } description: {
-                        Text(search.isEmpty ? "Voeg muziek toe via een Spotify-, YouTube- of SoundCloud-link. Je downloads verschijnen hier zodra ze klaar zijn." : "Zoek op titel, artiest of bestandsnaam in deze map.")
                     } actions: {
                         if search.isEmpty {
-                            #if os(iOS)
                             Button("Muziek importeren") { store.destination = .add }.buttonStyle(.bordered)
-                            #endif
                         } else {
                             Button("Zoekopdracht wissen") { search = "" }
                         }
@@ -242,7 +221,10 @@ struct LibraryView: View {
                 }
                 let folders = visible.filter(\.isFolder)
                 if !folders.isEmpty {
-                    LazyVGrid(columns: typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140, maximum: 220))], alignment: .leading, spacing: 20) {
+                    #if os(macOS)
+                    MacSectionHeading(title: "Collecties", count: folders.count)
+                    #endif
+                    LazyVGrid(columns: collectionColumns, alignment: .leading, spacing: 20) {
                         ForEach(folders) { entry in
                             VStack(alignment: .leading, spacing: 8) {
                                 if selecting {
@@ -254,10 +236,9 @@ struct LibraryView: View {
                                         .highPriorityGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in enterDeleteMode() })
                                         .accessibilityAction(named: "Verwijdermodus") { enterDeleteMode() }
                                 }
-                                if !selecting {
-                                    Button("Bewaar als ZIP", systemImage: "arrow.down.circle") { Task { await download(entry) } }
-                                        .font(.subheadline).frame(minHeight: 44).disabled(busy)
-                                }
+                                Button("Bewaar als zip", systemImage: "arrow.down.circle") { Task { await download(entry) } }
+                                    .font(.subheadline).frame(minHeight: 44).disabled(busy || selecting)
+                                    .opacity(selecting ? 0 : 1).accessibilityHidden(selecting)
                             }
                             .overlay(alignment: .topLeading) {
                                 if selecting {
@@ -267,49 +248,41 @@ struct LibraryView: View {
                         }
                     }
                 }
+                #if os(macOS)
+                if visible.contains(where: { !$0.isFolder }) {
+                    MacSectionHeading(title: "Nummers")
+                }
+                #endif
                 LazyVStack(spacing: 0) {
                     ForEach(visible.filter { !$0.isFolder }) { entry in
-                        HStack(spacing: 14) {
-                            if selecting {
-                                Button { toggle(entry) } label: {
-                                    Image(systemName: selection.contains(entry.path) ? "checkmark.circle.fill" : "circle")
-                                        .font(.title2).frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain).accessibilityLabel("\(entry.name) selecteren")
-                                .accessibilityValue(selection.contains(entry.path) ? "Geselecteerd" : "Niet geselecteerd")
-                                .disabled(busy)
-                            }
-                            Artwork(folder: false, url: entry.artworkURL).frame(width: 48, height: 48)
-                                .modifier(DeleteModeMotion(active: selecting))
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(entry.displayTitle).font(.body.weight(.medium))
-                                if let artist = entry.artist { Text(artist).font(.subheadline).foregroundStyle(.secondary) }
-                                Text(byteLabel(entry.bytes)).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 4)
-                            if !selecting {
-                                Button { Task { await download(entry) } } label: {
-                                    Image(systemName: "arrow.down.circle").font(.title2).frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain).accessibilityLabel("\(entry.name) bewaren of delen").disabled(busy)
-                            } else {
-                                deleteButton(entry)
-                            }
-                        }
+                        trackRow(entry)
                         .contentShape(Rectangle())
                         .onLongPressGesture(minimumDuration: 0.5) { enterDeleteMode() }
                         .accessibilityAction(named: "Verwijdermodus") { enterDeleteMode() }
                         .padding(.vertical, 10)
+                        #if os(macOS)
+                        .padding(.horizontal, 14)
+                        .modifier(MacHoverSurface())
+                        #endif
                         Divider()
                     }
                 }
                 if nextOffset != nil {
                     Button("Meer laden (\(entries.count) van \(total))") { Task { await load(more: true) } }.disabled(busy)
-                    Text("Zoeken en sorteren gelden voor de geladen items in deze map.").font(.caption).foregroundStyle(.secondary)
                 }
-            }.padding(.horizontal, 20).padding(.vertical, 12)
+            }
+            #if os(macOS)
+            .padding(.horizontal, 32).padding(.top, 20).padding(.bottom, 88)
+            #else
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 88)
+            #endif
         }
+        #if os(macOS)
+        .background(MacStyle.canvas)
+        .navigationTitle(folder.isEmpty ? "" : title)
+        #else
         .navigationTitle(title)
+        #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(folder.isEmpty ? .large : .inline)
         .scrollDismissesKeyboard(.interactively)
@@ -319,35 +292,47 @@ struct LibraryView: View {
         #endif
         .refreshable { await load() }
         .toolbar {
-            if selecting {
-                Button("Klaar") { selecting = false; selection.removeAll() }.disabled(busy)
-            } else {
-                Menu {
-                    Picker("Sorteren", selection: $sort) {
-                        ForEach(LibrarySort.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    Button("Selecteer om te verwijderen", systemImage: "checklist") { enterDeleteMode() }
-                        .disabled(entries.isEmpty)
-                    Button("Vernieuwen", systemImage: "arrow.clockwise") { Task { await load() } }
-                    if !folder.isEmpty {
-                        Divider()
-                        Button("Verwijder deze map…", systemImage: "trash", role: .destructive) {
-                            Task { await review(paths: [folder]) }
+            ToolbarItem(placement: .primaryAction) {
+                if selecting {
+                    Button("Klaar", action: exitDeleteMode).disabled(busy)
+                } else {
+                    Menu {
+                        Picker("Sorteren", selection: $sort) {
+                            ForEach(LibrarySort.allCases) { Text($0.rawValue).tag($0) }
                         }
-                    }
-                } label: {
-                    Label("Bibliotheekopties", systemImage: "ellipsis.circle")
-                }.disabled(busy)
+                        Button("Selecteer om te verwijderen", systemImage: "checklist") { enterDeleteMode() }
+                            .disabled(entries.isEmpty)
+                        Button("Vernieuwen", systemImage: "arrow.clockwise") { Task { await load() } }
+                        if !folder.isEmpty {
+                            Divider()
+                            Button("Verwijder deze map…", systemImage: "trash", role: .destructive) {
+                                Task { await review(paths: [folder]) }
+                            }
+                        }
+                    } label: {
+                        Label("Bibliotheekopties", systemImage: "ellipsis.circle")
+                    }.disabled(busy)
+                }
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        .overlay(alignment: .bottom) {
             if selecting {
-                HStack {
-                    Text("\(selection.count) geselecteerd").font(.subheadline)
-                    Spacer()
+                (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))) {
+                    Menu {
+                        Button("Alles selecteren") { selection.formUnion(visible.map(\.path)) }
+                        Button("Selectie wissen") { selection.removeAll() }.disabled(selection.isEmpty)
+                    } label: {
+                        Text("\(selection.count) geselecteerd").font(.subheadline)
+                    }.disabled(busy)
+                    if !typeSize.isAccessibilitySize { Spacer() }
                     Button("Verwijder…", systemImage: "trash", role: .destructive) { Task { await review() } }
                         .disabled(selection.isEmpty || busy)
-                }.padding().background(.bar)
+                    Button("Klaar", action: exitDeleteMode).fontWeight(.semibold).disabled(busy)
+                }
+                .font(.subheadline)
+                .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.08)) }
+                .padding(.horizontal, 16).padding(.bottom, 10)
             } else if let exportingName {
                 HStack(spacing: 12) {
                     ProgressView()
@@ -359,13 +344,16 @@ struct LibraryView: View {
                 }.padding().background(.bar)
             }
         }
+        #if os(macOS)
+        .onExitCommand { if preview == nil && !busy { exitDeleteMode() } }
+        #endif
         .task(id: phase) { if phase == .active { await load() } }
         .sheet(item: $preview) { plan in
             NavigationStack {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("\(plan.files) bestanden · \(plan.folders) mappen · \(byteLabel(plan.bytes)) vrijmaken")
                     ScrollView { Text(previewPaths.joined(separator: "\n")).frame(maxWidth: .infinity, alignment: .leading) }
-                    Text("Dit verwijdert bestanden van de server. Er is geen prullenbak. Andere bestanden blijven staan; lopende downloads kunnen later opnieuw verschijnen.")
+                    Text("Inclusief alle inhoud. Geen prullenbak. Lopende downloads kunnen opnieuw verschijnen.")
                         .foregroundStyle(.secondary)
                     if let error { Text(error).foregroundStyle(.red) }
                     HStack {
@@ -390,7 +378,7 @@ struct LibraryView: View {
                         VStack(spacing: 20) {
                             Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green).accessibilityHidden(true)
                             Text(downloaded.lastPathComponent).font(.headline).multilineTextAlignment(.center)
-                            Text("Kies waar je het bestand wilt bewaren. Deze tijdelijke kopie verdwijnt als je dit venster sluit.")
+                            Text("Tijdelijke kopie — bewaar of deel vóór je sluit.")
                                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             if let error { Text(error).font(.callout).foregroundStyle(.red) }
                             Button { moving = true } label: {
@@ -417,7 +405,44 @@ struct LibraryView: View {
         .onDisappear { clearDownload() }
     }
 
+    private func trackRow(_ entry: LibraryEntry) -> some View {
+        HStack(spacing: 14) {
+            Artwork(folder: false, url: entry.artworkURL).frame(width: 48, height: 48)
+                .modifier(DeleteModeMotion(active: selecting))
+                .overlay {
+                    if selecting {
+                        Button { toggle(entry) } label: {
+                            Image(systemName: selection.contains(entry.path) ? "checkmark.circle.fill" : "circle")
+                                .font(.title2).foregroundStyle(.white).shadow(radius: 3)
+                                .frame(width: 48, height: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).disabled(busy)
+                        .accessibilityLabel("\(entry.name) selecteren")
+                        .accessibilityValue(selection.contains(entry.path) ? "Geselecteerd" : "Niet geselecteerd")
+                    }
+                }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.displayTitle).font(.body.weight(.medium))
+                if let artist = entry.artist { Text(artist).font(.subheadline).foregroundStyle(.secondary) }
+                Text(byteLabel(entry.bytes)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            if selecting {
+                deleteButton(entry)
+            } else {
+                Button { Task { await download(entry) } } label: {
+                    Image(systemName: "arrow.down.circle").font(.title2).frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain).accessibilityLabel("\(entry.name) bewaren of delen").disabled(busy)
+            }
+        }
+    }
+
     private func folderCard(_ entry: LibraryEntry) -> some View {
+        #if os(macOS)
+        MacCollectionCard(entry: entry, selecting: selecting, selected: selection.contains(entry.path))
+            .modifier(DeleteModeMotion(active: selecting))
+        #else
         VStack(alignment: .leading, spacing: 8) {
             Artwork(folder: true, url: entry.artworkURL).aspectRatio(1, contentMode: .fit)
                 .modifier(DeleteModeMotion(active: selecting))
@@ -431,6 +456,16 @@ struct LibraryView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(selecting && selection.contains(entry.path) ? "Geselecteerd" : "")
+        #endif
+    }
+
+    private var collectionColumns: [GridItem] {
+        if typeSize.isAccessibilitySize { return [GridItem(.flexible())] }
+        #if os(macOS)
+        return [GridItem(.adaptive(minimum: 170, maximum: 250), spacing: 22)]
+        #else
+        return [GridItem(.adaptive(minimum: 140, maximum: 220))]
+        #endif
     }
 
     private func toggle(_ entry: LibraryEntry) {
@@ -441,6 +476,11 @@ struct LibraryView: View {
         guard !busy, !selecting else { return }
         selection.removeAll()
         selecting = true
+    }
+
+    private func exitDeleteMode() {
+        selecting = false
+        selection.removeAll()
     }
 
     private func deleteButton(_ entry: LibraryEntry) -> some View {

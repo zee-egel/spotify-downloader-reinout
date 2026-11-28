@@ -59,8 +59,6 @@ struct DownloadsView: View {
                 if transfers.isEmpty {
                     ContentUnavailableView {
                         Label(search.isEmpty ? "Geen \(filter == .active ? "actieve downloads" : filter == .failed ? "mislukte downloads" : "downloads")" : "Niets gevonden", systemImage: search.isEmpty ? "tray" : "magnifyingglass")
-                    } description: {
-                        Text(search.isEmpty ? "Downloads gebeuren op je server. Afgeronde bestanden vind je in Bibliotheek." : "Probeer een andere titel of artiest, of kies Alles.")
                     } actions: {
                         #if os(iOS)
                         if search.isEmpty && filter != .failed {
@@ -74,10 +72,11 @@ struct DownloadsView: View {
             } header: { Text("Bestandsoverdrachten · \(transfers.count)") }
               footer: {
                   if filter == .failed && !transfers.isEmpty {
-                      Text("Open de bijbehorende import voor details. Controleer de bibliotheek voordat je een link opnieuw importeert.")
+                      Text("Controleer je bibliotheek vóór je opnieuw importeert.")
                   }
               }
         }
+        .textCase(nil)
         .navigationTitle("Downloads")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
@@ -121,7 +120,7 @@ struct DownloadsView: View {
                         Artwork(folder: true, url: run.artworkURL).frame(width: 48, height: 48)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(run.name ?? "Muziekimport").font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                            Text(run.finished ? "Verwerkt · bekijk het resultaat" : statusLabel(run.phase))
+                            Text(run.finished ? "Verwerkt" : statusLabel(run.phase))
                                 .font(.subheadline).foregroundStyle(.secondary)
                             if let total = run.total, total > 0 {
                                 ProgressView(value: Double(run.handled), total: Double(total))
@@ -159,7 +158,7 @@ struct ImportDetailView: View {
                     }
                     if let total = run.total, total > 0 {
                         ProgressView(value: Double(run.handled), total: Double(total))
-                        Text("\(run.handled) van \(total) verwerkt. Verwerkt betekent niet dat elk nummer is gedownload.")
+                        Text("\(run.handled) van \(total) verwerkt")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     #if os(iOS)
@@ -167,7 +166,7 @@ struct ImportDetailView: View {
                     #endif
                 }
                 if run.tracks.isEmpty {
-                    Text(run.finished ? "Er zijn geen trackdetails beschikbaar voor deze import." : "De server leest de muzieklink uit. Je kunt de app gerust sluiten; het werk loopt door.")
+                    Text(run.finished ? "Geen trackdetails" : "Muzieklink uitlezen…")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 ForEach(Array(run.tracks.enumerated()), id: \.offset) { _, track in
@@ -184,7 +183,7 @@ struct ImportDetailView: View {
                     }.padding(.vertical, 6)
                 }
             } else { Text("Deze import staat niet meer in de recente geschiedenis.") }
-        }.navigationTitle("Importdetails")
+        }.textCase(nil).navigationTitle("Importdetails")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -201,20 +200,19 @@ struct ImportView: View {
     @FocusState private var linkFocused: Bool
 
     var body: some View {
+        #if os(macOS)
+        MacImportComposer(link: $link, busy: busy, message: message, error: error, submit: submit)
+        #else
         Form {
             Section {
                 TextField("Plak je muzieklink", text: $link, axis: .vertical)
                     .lineLimit(2...4).focused($linkFocused)
-                    #if os(iOS)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    #endif
                     .accessibilityLabel("Muzieklink")
                     .disabled(busy)
-                #if os(iOS)
                 PasteButton(payloadType: String.self) { values in
                     if let value = values.first { link = value.trimmingCharacters(in: .whitespacesAndNewlines) }
                 }.disabled(busy)
-                #endif
                 Button { submit() } label: {
                     HStack {
                         if busy { ProgressView() } else { Image(systemName: "plus.circle.fill") }
@@ -224,34 +222,20 @@ struct ImportView: View {
                     .disabled(busy || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } header: {
                 Text("Muzieklink")
-            } footer: {
-                Text("Spotify: track, album of playlist. YouTube en SoundCloud: een losse video of track.")
             }
             if let message {
                 Section {
                     Label(message, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    #if os(iOS)
                     Button("Bekijk voortgang", systemImage: "arrow.down.circle") { store.destination = .downloads }
-                    #else
-                    NavigationLink("Bekijk voortgang") { DownloadsView() }
-                    #endif
                 }
             }
             if let error {
                 Section {
                     Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
-                    #if os(iOS)
                     Button("Controleer downloads") { store.destination = .downloads }
-                    #endif
                 }
             }
-            Section("Goed om te weten") {
-                Label("Je server downloadt de muziek, ook als je deze app sluit.", systemImage: "server.rack")
-                Label("Klaar? Open Bibliotheek om bestanden te bewaren of te delen.", systemImage: "folder")
-                Text("Importeer alleen muziek die je mag downloaden.").font(.footnote).foregroundStyle(.secondary)
-            }
-        }.formStyle(.grouped).navigationTitle("Importeren")
-        #if os(iOS)
+        }.formStyle(.grouped).textCase(nil).navigationTitle("Importeren")
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
@@ -271,7 +255,7 @@ struct ImportView: View {
             defer { busy = false }
             do {
                 let _ = try await store.action("submit", form: [.init(name: "url", value: submittedLink)])
-                link = ""; message = "Import ontvangen door de server."
+                link = ""; message = "Import gestart."
                 await store.refresh()
             } catch { self.error = error.localizedDescription + " Controleer Downloads voordat je opnieuw importeert." }
         }
@@ -313,8 +297,6 @@ struct AccountView: View {
                         openURL(url)
                     }
                 }.disabled(busy)
-                Text("De koppeling opent in je browser. Meld je daar zo nodig aan met hetzelfde dashboardaccount. Keer daarna terug en vernieuw je account.")
-                    .font(.caption).foregroundStyle(.secondary)
                 if store.profile?.spotifyName != nil {
                     Button("Spotify ontkoppelen", role: .destructive) { perform("spotify/disconnect") }.disabled(busy)
                 }
@@ -345,11 +327,9 @@ struct AccountView: View {
             }
             Section {
                 Button("Uitloggen", role: .destructive) { logoutConfirmation = true }.disabled(busy)
-            } footer: {
-                Text("Bandje · Je muziek, goed bewaard.")
             }
         }
-        .formStyle(.grouped).navigationTitle("Account")
+        .formStyle(.grouped).textCase(nil).navigationTitle("Account")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.interactively)
@@ -360,7 +340,7 @@ struct AccountView: View {
             Button("Uitloggen", role: .destructive) { store.logout() }
             Button("Annuleren", role: .cancel) {}
         } message: {
-            Text("Je muziek blijft op de server staan. Je hebt je accountgegevens nodig om opnieuw in te loggen.")
+            Text("Je muziek blijft bewaard.")
         }
     }
 
