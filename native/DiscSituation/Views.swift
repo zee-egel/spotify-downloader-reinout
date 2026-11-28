@@ -272,10 +272,11 @@ struct LibraryView: View {
                 }
             }
             #if os(macOS)
-            .padding(.horizontal, 32).padding(.top, 20).padding(.bottom, 88)
+            .padding(.horizontal, 32).padding(.top, 20)
             #else
-            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 88)
+            .padding(.horizontal, 20).padding(.top, 12)
             #endif
+            .padding(.bottom, typeSize.isAccessibilitySize ? 200 : 88)
         }
         #if os(macOS)
         .background(MacStyle.canvas)
@@ -322,15 +323,18 @@ struct LibraryView: View {
                         Button("Alles selecteren") { selection.formUnion(visible.map(\.path)) }
                         Button("Selectie wissen") { selection.removeAll() }.disabled(selection.isEmpty)
                     } label: {
-                        Text("\(selection.count) geselecteerd").font(.subheadline)
+                        Text("\(selection.count) geselecteerd").frame(minHeight: 44)
                     }.disabled(busy)
                     if !typeSize.isAccessibilitySize { Spacer() }
-                    Button("Verwijder…", systemImage: "trash", role: .destructive) { Task { await review() } }
+                    Button(role: .destructive) { Task { await review() } } label: {
+                        Label("Verwijder…", systemImage: "trash").frame(minHeight: 44)
+                    }
                         .disabled(selection.isEmpty || busy)
-                    Button("Klaar", action: exitDeleteMode).fontWeight(.semibold).disabled(busy)
+                    Button(action: exitDeleteMode) { Text("Klaar").fontWeight(.semibold).frame(minHeight: 44) }.disabled(busy)
                 }
                 .font(.subheadline)
-                .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                 .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.08)) }
                 .padding(.horizontal, 16).padding(.bottom, 10)
             } else if let exportingName {
