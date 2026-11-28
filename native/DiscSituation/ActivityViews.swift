@@ -116,7 +116,7 @@ struct ImportView: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
-                    Image(systemName: "plus.circle.fill").font(.system(size: 56)).foregroundStyle(.pink).accessibilityHidden(true)
+                    Image(systemName: "tape.fill").font(.system(size: 56)).foregroundStyle(Color("AccentColor")).accessibilityHidden(true)
                     Text("Maak ruimte voor nieuwe muziek.").font(.largeTitle.bold())
                     Text("Plak een Spotify-track, album of playlist, een YouTube-video of een SoundCloud-track. Je server doet de rest.").foregroundStyle(.secondary)
                 }.padding(.vertical)

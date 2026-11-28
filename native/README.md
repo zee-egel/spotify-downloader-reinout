@@ -1,4 +1,4 @@
-# The Disc Situation — native iOS + macOS
+# Bandje — native iOS + macOS
 
 Een gedeelde SwiftUI-app (iOS/iPadOS 17+, macOS 14+), zonder webview of externe Swift-packages. Imports en downloads draaien op de bestaande Python/n8n/slskd/Railway-backend. Standaardserver: `https://dj.reinout.dance`.
 
@@ -11,7 +11,7 @@ Vereist een volledige Xcode-installatie met SDK's; de Xcode-interface hoeft niet
 xcodebuild -project native/DiscSituation.xcodeproj -scheme DiscSituation \
   -destination 'platform=macOS' -derivedDataPath native/build/mac \
   CODE_SIGN_IDENTITY=- build
-open native/build/mac/Build/Products/Debug/DiscSituation.app
+open native/build/mac/Build/Products/Debug/Bandje.app
 
 # iOS Simulator
 xcodebuild -project native/DiscSituation.xcodeproj -scheme DiscSituation \
@@ -24,13 +24,15 @@ xcodebuild -project native/DiscSituation.xcodeproj -scheme DiscSituation \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-Een simulator starten/installeren kan met `xcrun simctl list devices available`, `xcrun simctl boot <UUID>`, `xcrun simctl install <UUID> native/build/ios/Build/Products/Debug-iphonesimulator/DiscSituation.app` en `xcrun simctl launch <UUID> dance.reinout.discsituation`.
+Een simulator starten/installeren kan met `xcrun simctl list devices available`, `xcrun simctl boot <UUID>`, `xcrun simctl install <UUID> native/build/ios/Build/Products/Debug-iphonesimulator/Bandje.app` en `xcrun simctl launch <UUID> dance.reinout.discsituation`.
+
+De zichtbare naam en het buildproduct zijn **Bandje**; de App Store Connect-naam is **Bandje | Muziek manager**. De project-/schemanaam `DiscSituation`, bundle-ID, Keychain-service en bestaande server-URL blijven bewust behouden om signing, logins en integraties niet te verbreken. Het gedeelde cassette-icoon staat in `branding/bandje.svg`; `python3 branding/generate_icons.py` genereert de app-, login- en website-iconen opnieuw met de bestaande lokale Pillow/Playwright-tooling (geen runtime-dependencies).
 
 Een unsigned build is geen installeerbare IPA. Voor distributie bevat dit project een app-icon en `native/ExportOptions.plist` voor het gekozen Apple Developer-team **Savvy.codes (`RSBZ44PQAS`)**. Certificaten, accountgegevens en provisioningprofielen worden niet meegeleverd.
 
 ## TestFlight via de terminal
 
-Een betaald Developer-lidmaatschap en een aangemeld Apple-account in Xcode met distributierechten zijn vereist. Maak eenmalig in [App Store Connect](https://appstoreconnect.apple.com/apps) onder **Savvy.codes** een iOS-app aan met naam **The Disc Situation**, bundle-ID **`dance.reinout.discsituation`**, primaire taal **English (U.S.)** en een unieke SKU, bijvoorbeeld **`disc-situation-ios`**. Als de bundle-ID niet selecteerbaar is, controleer eerst team en accountrechten; wijzig niet zomaar de bundle-ID van de build.
+Een betaald Developer-lidmaatschap en een aangemeld Apple-account in Xcode met distributierechten zijn vereist. Maak eenmalig in [App Store Connect](https://appstoreconnect.apple.com/apps) onder **Savvy.codes** een iOS-app aan met naam **Bandje | Muziek manager**, bundle-ID **`dance.reinout.discsituation`**, primaire taal **English (U.S.)** en een unieke SKU, bijvoorbeeld **`bandje-ios`**. Als de bundle-ID niet selecteerbaar is, controleer eerst team en accountrechten; wijzig niet zomaar de bundle-ID van de build.
 
 ```sh
 xcodebuild -project native/DiscSituation.xcodeproj -scheme DiscSituation \
@@ -53,7 +55,7 @@ xcodebuild -exportArchive -archivePath native/build/DiscSituation.xcarchive \
 
 Na succesvolle upload en verwerking door Apple: open de app in App Store Connect → TestFlight, voeg de build toe aan een interne testgroep en voeg je eigen App Store Connect-gebruiker toe als tester. Installeer TestFlight op je iPhone en accepteer de uitnodiging. Externe testers hebben doorgaans eerst Beta App Review nodig.
 
-Status op 28 november 2026: ondertekend Release-archief en `native/build/testflight/DiscSituation.ipa` succesvol gemaakt (versie 1.0, build 1). Upload geblokkeerd door ontbrekend App Store Connect-apprecord; de build staat dus nog niet in TestFlight. De gewijzigde backend is nog niet gedeployed en geauthenticeerd gebruik tegen productie is nog niet geverifieerd.
+De eerste upload op 28 november 2026 was geblokkeerd door een ontbrekend App Store Connect-apprecord. Na de rebranding heet de geëxporteerde IPA `Bandje.ipa`; alleen een succesvolle upload bevestigt dat Apple de nieuwe build heeft ontvangen. De backend moet ook bijgewerkt zijn voordat geauthenticeerd gebruik tegen productie kan worden geverifieerd.
 
 ## Backend eerst bijwerken
 
@@ -105,4 +107,4 @@ Read-only resource-analyse van `/System/Applications/Music.app` (Music 1.7.0.163
 - SidebarMenus: `ev_b587453c8fbaeb9570d978024fb04b275975c02f742c9e3d6b270e9db73accdc` — outline-view, playlistmapacties en verwijzingen naar systeemiconen.
 - Assetcatalogus: `ev_532b43463f6291ebd0ad8e9fa8c21cca63ec2c7d2a151156dd0196e4be27c10c` — KeyColor plus Aqua/DarkAqua-varianten; geen assets geëxtraheerd/gekopieerd.
 
-Zijbalk, muziektegels, aparte download- en verwijderacties zijn eigen ontwerpkeuzes op basis van die observaties. iPhone-tabs, SwiftUI-materialen, systeemtypografie en `.pink` zijn publieke platformvoorzieningen, geen door REA bewezen één-op-één reconstructie. De volledige REA-evidence is lokaal geëxporteerd naar de sessie-tempmap als `music-ui-evidence.json`; de resource-sessie is gesloten.
+Zijbalk, muziektegels, aparte download- en verwijderacties zijn eigen ontwerpkeuzes op basis van die observaties. iPhone-tabs, SwiftUI-materialen en systeemtypografie zijn publieke platformvoorzieningen, geen door REA bewezen één-op-één reconstructie. Bandje gebruikt een eigen groen/crème cassette-identiteit. De volledige REA-evidence is lokaal geëxporteerd naar de sessie-tempmap als `music-ui-evidence.json`; de resource-sessie is gesloten.

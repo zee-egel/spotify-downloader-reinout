@@ -445,7 +445,7 @@ function route() {
   }
   document.title =
     { files: "Bibliotheek", transfers: "Downloads", start: "Importeren" }[view] +
-    " · The Disc Situation";
+    " · Bandje";
 }
 runList.addEventListener("click", (e) => {
   const button = e.target.closest(".more-tracks");

@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct DiscSituationApp: App {
+struct BandjeApp: App {
     @StateObject private var store = MusicStore()
     @AppStorage("appearance") private var appearance = "system"
 
@@ -9,7 +9,7 @@ struct DiscSituationApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .tint(.pink)
+                .tint(Color("AccentColor"))
                 .preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
                 .frame(minWidth: minimumWidth, minHeight: minimumHeight)
         }

@@ -496,7 +496,7 @@ def library_json(root, folder='', offset=0, limit=200, metadata=None):
             'nextOffset': offset + limit if offset + limit < len(items) else None}
 
 
-def page(body, title='The Disc Situation'):
+def page(body, title='Bandje'):
     is_profile = 'class="profile-page"' in body
     return render_html(
         'base',
@@ -594,7 +594,7 @@ class Handler(BaseHTTPRequestHandler):
             profiles.save_telegram(self.user, form.get('token', [''])[0], form.get('chat', [''])[0].strip())
         elif self.path == '/profile/telegram-test':
             settings = profiles.load(self.user).get('telegram') or {}
-            profiles.telegram(self.user, 'sendMessage', {'chat_id': settings.get('chat'), 'text': 'Je bot is gekoppeld aan The Disc Situation.'})
+            profiles.telegram(self.user, 'sendMessage', {'chat_id': settings.get('chat'), 'text': 'Je bot is gekoppeld aan Bandje.'})
         elif self.path == '/profile/telegram-disconnect':
             profiles.update(self.user, telegram=None)
         self.redirect('/profile')
@@ -651,7 +651,7 @@ class Handler(BaseHTTPRequestHandler):
             ok = False
         if not ok:
             self.send_response(401)
-            self.send_header('WWW-Authenticate', 'Basic realm="The Disc Situation"')
+            self.send_header('WWW-Authenticate', 'Basic realm="Bandje"')
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
         return ok
@@ -841,6 +841,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send(json.dumps({'error': message, 'deleted': deleted}).encode(), kind='application/json', status=400)
 
     def do_GET(self):
+        if urllib.parse.urlparse(self.path).path == '/bandje-icon.png':
+            self.send(Path(__file__).with_name('bandje-icon.png').read_bytes(), kind='image/png')
+            return
         if urllib.parse.urlparse(self.path).path == '/favicon.ico':
             self.send(Path(__file__).with_name('favicon.ico').read_bytes(), kind='image/vnd.microsoft.icon')
             return

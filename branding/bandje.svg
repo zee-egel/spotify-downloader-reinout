@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Bandje</title>
+  <desc>Een crèmekleurige cassette met een oranje label op donkergroen.</desc>
+  <rect width="1024" height="1024" fill="#245c53"/>
+  <rect x="144" y="278" width="736" height="504" rx="64" fill="#173f38"/>
+  <rect x="144" y="250" width="736" height="504" rx="64" fill="#f7f3eb"/>
+  <rect x="190" y="296" width="644" height="124" rx="22" fill="#ce633e"/>
+  <path d="M222 336h220M222 380h132" stroke="#f7f3eb" stroke-width="12" stroke-linecap="round"/>
+  <path d="M743 324l-24 62h12l6-17h22l6 17h13l-24-62zm-2 35 7-20 7 20z" fill="#f7f3eb"/>
+  <rect x="218" y="450" width="588" height="160" rx="80" fill="#245c53"/>
+  <path d="M338 530h348" stroke="#ce633e" stroke-width="28"/>
+  <g fill="#f7f3eb">
+    <circle cx="338" cy="530" r="53"/>
+    <circle cx="686" cy="530" r="53"/>
+  </g>
+  <g fill="#245c53">
+    <circle cx="338" cy="530" r="24"/>
+    <circle cx="686" cy="530" r="24"/>
+  </g>
+  <path d="M330 655h364l42 99H288z" fill="#d9d8c9"/>
+  <path d="M365 694h294" stroke="#245c53" stroke-width="12" stroke-linecap="round"/>
+  <g fill="#245c53">
+    <circle cx="202" cy="694" r="12"/>
+    <circle cx="822" cy="694" r="12"/>
+    <circle cx="395" cy="734" r="10"/>
+    <circle cx="629" cy="734" r="10"/>
+  </g>
+</svg>

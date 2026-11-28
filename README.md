@@ -1,4 +1,6 @@
-# The Disc Situation
+# Bandje
+
+**Je muziek, goed bewaard.** Een muziekmanager met een cassette als beeldmerk, op het web en als native iOS/macOS-app. In App Store Connect heet de app **Bandje | Muziek manager**. De bestaande server-URL, Apple bundle-ID en infrastructuurnamen blijven behouden voor compatibiliteit.
 
 The import field accepts Spotify `/track`, `/album`, and `/playlist` links (and their matching Spotify URIs), individual YouTube videos, and SoundCloud tracks. Spotify imports use the linked Spotify account and the n8n workflow. Direct YouTube and SoundCloud links use yt-dlp in the dashboard container and save the best available audio without transcoding. The Docker images include yt-dlp; a local Python run needs `yt-dlp[default]` and FFmpeg installed separately.
 

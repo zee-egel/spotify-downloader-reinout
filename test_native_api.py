@@ -64,6 +64,15 @@ def check():
                     return error.code, json.loads(body) if error.headers.get_content_type() == 'application/json' else None
 
             try:
+                with urllib.request.urlopen(base + '/bandje-icon.png') as icon:
+                    assert icon.headers.get_content_type() == 'image/png'
+                    assert icon.read().startswith(b'\x89PNG\r\n\x1a\n')
+                headers = {'Authorization': 'Basic ' + base64.b64encode(b'admin:secret').decode()}
+                with urllib.request.urlopen(urllib.request.Request(base + '/', headers=headers)) as response:
+                    dashboard = response.read().decode()
+                    assert '<title>Bandje</title>' in dashboard
+                    assert 'Je muziek, goed bewaard.' in dashboard
+                    assert 'The Disc' not in dashboard and 'Situation' not in dashboard
                 assert request('/api/profile', password='bad')[0] == 401
                 code, profile = request('/api/profile')
                 assert code == 200 and profile['spotifyName'] == 'DJ'

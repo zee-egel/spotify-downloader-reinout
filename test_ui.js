@@ -79,6 +79,7 @@ assert.equal(panels[1].hidden, true);
 run("location.hash='#files';route()");
 assert.equal(panels[2].hidden, false);
 assert.equal(links[2]["aria-current"], "page");
+assert.equal(context.document.title, "Bibliotheek · Bandje");
 run(
   `snapshot={error:null,runs:[{id:'123',submissionId:'run',name:'<script>bad</script>',phase:'progress',total:2,counts:{completed:1,downloading:1},tracks:[{batchId:'batch',title:'Song <one>',artist:'Artist',status:'downloading',source:'Peer',percent:50}]}],transfers:[{id:'file',batchId:'batch',name:'Song <one>',username:'Peer',folder:'Music',kind:'downloading',state:'InProgress',percent:50,size:1000,done:500,speed:100,date:'',order:0}]};renderRuns();renderTransfers()`,
 );

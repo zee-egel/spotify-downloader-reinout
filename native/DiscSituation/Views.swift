@@ -28,7 +28,7 @@ struct RootView: View {
                     List(Destination.allCases, selection: $destination) { item in
                         Label(item.rawValue, systemImage: item.icon).tag(item)
                     }
-                    .navigationTitle("The Disc Situation")
+                    .navigationTitle("Bandje")
                     .navigationSplitViewColumnWidth(min: 190, ideal: 220)
                 } detail: {
                     NavigationStack { content(destination ?? .library) }
@@ -69,11 +69,12 @@ struct LoginView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
-                Image(systemName: "opticaldisc.fill").font(.system(size: 72)).foregroundStyle(.pink)
+                Image("BandjeIcon").resizable().scaledToFit().frame(width: 112, height: 112)
+                    .clipShape(RoundedRectangle(cornerRadius: 24))
                     .accessibilityHidden(true)
                 VStack(spacing: 8) {
-                    Text("The Disc Situation").font(.largeTitle.bold())
-                    Text("Je muziek. Je bibliotheek.").foregroundStyle(.secondary)
+                    Text("Bandje").font(.largeTitle.bold())
+                    Text("Je muziek, goed bewaard.").foregroundStyle(.secondary)
                 }
                 VStack(spacing: 16) {
                     TextField("Server (HTTPS)", text: $store.credentials.server)
@@ -105,9 +106,9 @@ struct Artwork: View {
     var url: URL? = nil
     var body: some View {
         RoundedRectangle(cornerRadius: 10)
-            .fill(.pink.gradient)
+            .fill(Color("AccentColor").gradient)
             .overlay {
-                Image(systemName: folder ? "music.note.list" : "music.note")
+                Image(systemName: folder ? "tape" : "music.note")
                     .font(.largeTitle).foregroundStyle(.white)
             }
             .overlay {

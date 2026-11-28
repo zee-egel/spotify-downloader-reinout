@@ -5,23 +5,23 @@
   color: var(--ink);
   background: var(--background);
   font-synthesis: none;
-  --ink: #202d3d;
-  --muted: #586679;
-  --line: #d5dde5;
-  --accent: #244acb;
-  --surface: #fff;
-  --soft: #eaf0f6;
+  --ink: #242a25;
+  --muted: #62685e;
+  --line: #dad9ce;
+  --accent: #245c53;
+  --surface: #fffdf8;
+  --soft: #eceee4;
   --success: #22634c;
   --danger: #9b3436;
-  --background: #f3f5f7;
-  --sidebar: #e8edf2;
-  --border-control: #a5b2c2;
-  --hover: #f7f9fc;
-  --pressed: #dce5ee;
-  --accent-fill: #244acb;
-  --accent-hover: #193aa7;
-  --active-ink: #2147b5;
-  --active-bg: #e9efff;
+  --background: #f7f3eb;
+  --sidebar: #eeeadf;
+  --border-control: #a9afa1;
+  --hover: #f5f3eb;
+  --pressed: #dce5d9;
+  --accent-fill: #245c53;
+  --accent-hover: #19483f;
+  --active-ink: #245c53;
+  --active-bg: #e1ece2;
   --success-bg: #e4f0e9;
   --danger-bg: #f8e9e9;
   --warning: #795111;
@@ -30,23 +30,23 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #e5ebf3;
-  --muted: #a9b8cc;
-  --line: #344357;
-  --accent: #9bb4ff;
-  --surface: #1a2533;
-  --soft: #253348;
+  --ink: #f1eee4;
+  --muted: #b7bcae;
+  --line: #3c443a;
+  --accent: #9ccdb8;
+  --surface: #222720;
+  --soft: #2c352b;
   --success: #8adbb5;
   --danger: #ffaaaa;
-  --background: #111923;
-  --sidebar: #17212e;
-  --border-control: #61738b;
-  --hover: #202e40;
-  --pressed: #30425c;
-  --accent-fill: #3453cc;
-  --accent-hover: #405fda;
-  --active-ink: #b2c6ff;
-  --active-bg: #283b66;
+  --background: #191a17;
+  --sidebar: #1f231d;
+  --border-control: #74816d;
+  --hover: #2a3228;
+  --pressed: #374534;
+  --accent-fill: #356e60;
+  --accent-hover: #407e6e;
+  --active-ink: #b6ddc9;
+  --active-bg: #2c4637;
   --success-bg: #1e4036;
   --danger-bg: #492b34;
   --warning: #f3d08c;
@@ -57,7 +57,7 @@
 body { margin: 0; }
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
-button, a, input, select, summary { -webkit-tap-highlight-color: #244acb20; touch-action: manipulation; }
+button, a, input, select, summary { -webkit-tap-highlight-color: #245c5320; touch-action: manipulation; }
 button, summary { cursor: pointer; }
 button, input, select { border: 1px solid var(--border-control); border-radius: 6px; min-height: 44px; }
 button { padding: 10px 16px; color: var(--ink); background: var(--surface); font-weight: 600; font-size: 14px; transition: background-color .15s, border-color .15s; }
