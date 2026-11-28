@@ -1,4 +1,4 @@
-# Playlist desk
+# The Disc Situation
 
 The import field accepts Spotify `/track`, `/album`, and `/playlist` links (and their matching Spotify URIs), individual YouTube videos, and SoundCloud tracks. Spotify imports use the linked Spotify account and the n8n workflow. Direct YouTube and SoundCloud links use yt-dlp in the dashboard container and save the best available audio without transcoding. The Docker images include yt-dlp; a local Python run needs `yt-dlp[default]` and FFmpeg installed separately.
 
@@ -28,6 +28,7 @@ To enable Spotify tracks and albums on an existing n8n installation, apply `work
    ```
 
    Keep `APP_USER`, `APP_PASSWORD`, `APP_PUBLIC_URL`, Spotify variables, `N8N_WEBHOOK_URL`, and `N8N_WEBHOOK_TOKEN`. `COMPLETED_DOWNLOADS_HOST_PATH` and `SLSKD_DOCKER_NETWORK` are Pi Compose settings and have no effect on Railway. Leave the Railway start command unset; the image entrypoint starts both processes and stops the service if either exits. Leave replicas at one. Startup creates the volume directories and assigns them to UID 1000; if migrating root-owned existing files, assign those files to UID 1000 too. Do not override `RAILWAY_RUN_UID` to a non-root UID: startup needs root to prepare Railway's root-owned mount, then drops privileges for both apps.
+
 3. Keep `dj.reinout.dance` targeting port **8080**. Add a second HTTPS domain on the same service, such as `slskd.reinout.dance`, targeting port **5030**. This exposes slskd's authenticated UI/API to n8n on the Pi. Do not disable slskd authentication or use the default UI credentials. The dashboard uses localhost, not this public domain.
 4. Export the latest n8n workflow and run `python3 workflow_railway.py before.json after.json https://slskd.reinout.dance`. Review the resulting URLs, apply the update to n8n, and publish. The patch preserves existing credentials and replaces literal slskd `/api/v0` origins. If URLs use variables or expressions for their host, update those separately. Keep dashboard callbacks pointed at `https://dj.reinout.dance`. It also replaces an installed YouTube Execute Command node with a POST to `/youtube-download` using the existing `X-Playlist-Token` callback credential and a five-minute HTTP timeout. If YouTube nodes are not installed yet, apply `workflow_youtube.py` first, then this patch. Running downloads retain their old workflow; switch only when existing work is finished.
 5. Configure a Railway TCP proxy for slskd peer traffic and verify actual Soulseek connectivity before switching playlists. Railway assigns a public proxy address/port; slskd's advertised peer address and port must route back to the listener. Exposing port 50300 alone does not guarantee this because the outbound address may differ from the TCP proxy address. If peers cannot connect, use a compatible forwarded-port VPN/SOCKS setup or keep the downloader on a host with controllable peer networking; this image does not solve that networking limitation.
@@ -48,7 +49,7 @@ For the separate Pi slskd service (which this repository’s Compose file does n
 ```yaml
 shares:
   directories:
-    - '[Music]/downloads'
+    - "[Music]/downloads"
   filters:
     - '^(?!.*\.(mp3|flac|m4a|aac|ogg|opus|wav|aiff|aif|alac|ape|wma|webm)$).*'
   cache:
@@ -185,3 +186,7 @@ Rebuild/redeploy the dashboard image to enable tagging. Imports made through a c
 `after.json` is a sanitized, reusable workflow template. Set the `slskd.example.com` and `playlist.example.com` origins, bind the named credential references to your own n8n credentials, replace `YOUR_TELEGRAM_CHAT_ID`, and replace the manual `YOUR_PLAYLIST_ID` example before using it. Its webhook path is `playlist-import`; configure your dashboard webhook URL to match the imported workflow. Credential IDs, private service origins, the original webhook identifiers, and the original sample playlist have been removed. This template is not a drop-in replacement for an existing configured production workflow.
 
 The original configured export is kept locally in `.private-workflows/after.live.json` when sanitizing; that directory, `.env` variants, and common workflow backup files are ignored by Git. The sanitizer does not alter the running n8n workflow. To update an existing workflow, patch a fresh private export and replace it through the API; importing onto an occupied editor canvas appends nodes and can produce duplicate graphs.
+
+# Native iOS- en macOS-app
+
+De gedeelde SwiftUI-client staat in [`native/`](native/README.md), inclusief CLI-buildinstructies, API-contract en Music.app/REA-bronnen. Deploy eerst de bijgewerkte backend voor de native JSON-endpoints.

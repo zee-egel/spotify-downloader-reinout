@@ -460,6 +460,34 @@ def library_view(folder='', sort='name', direction='asc', root=None):
         return {'html': None, 'error': 'Deze map is niet beschikbaar. Hij is mogelijk verplaatst of verwijderd.'}
 
 
+def library_json(root, folder='', offset=0, limit=200, metadata=None):
+    directory = inside(folder, root)
+    if not directory.is_dir():
+        raise ValueError('Map niet gevonden')
+    items = sorted((p for p in directory.iterdir() if not p.is_symlink()
+                    and (p.is_file() or p.is_dir()) and p.resolve().is_relative_to(root)
+                    and not (root == ROOT and p.name == 'profiles')
+                    and not p.name.startswith(('.download-', '.metadata-'))
+                    and not p.name.endswith(('.part', '.ytdl'))),
+                   key=lambda p: (not p.is_dir(), p.name.casefold()))
+    entries = []
+    for item in items[offset:offset + limit]:
+        stat = item.stat()
+        relative = str(item.relative_to(root))
+        tags = (metadata or {}).get(relative, {})
+        if item.is_dir():
+            # Exact tagged descendants supply artwork; a collection is not necessarily an album.
+            tags = {'coverUrl': next((value['coverUrl'] for path, value in (metadata or {}).items()
+                                     if path.startswith(relative + '/') and value.get('coverUrl')), None)}
+        entries.append({'path': relative, 'name': item.name,
+                        'isFolder': item.is_dir(), 'bytes': stat.st_size if item.is_file() else 0,
+                        'modified': stat.st_mtime, 'title': tags.get('title'),
+                        'artist': tags.get('artist'), 'coverUrl': tags.get('coverUrl')})
+    return {'folder': str(directory.relative_to(root)) if directory != root else '',
+            'entries': entries, 'total': len(items),
+            'nextOffset': offset + limit if offset + limit < len(items) else None}
+
+
 def page(body, title='The Disc Situation'):
     is_profile = 'class="profile-page"' in body
     return render_html(
@@ -529,9 +557,21 @@ class Handler(BaseHTTPRequestHandler):
         return visible, error
 
     def redirect(self, url):
+        if self.wants_json():
+            self.send(json.dumps({'ok': True, 'redirect': url}).encode(), kind='application/json')
+            return
         self.send_response(303)
         self.send_header('Location', url)
         self.end_headers()
+
+    def wants_json(self):
+        return 'application/json' in self.headers.get('Accept', '')
+
+    def action_error(self, message, status=400):
+        if self.wants_json():
+            self.send(json.dumps({'error': message}).encode(), kind='application/json', status=status)
+        else:
+            self.send(page(render_html('error-page', message=html.escape(message))), status=status)
 
     def profile_action(self, form):
         if self.path == '/spotify/connect':
@@ -652,9 +692,7 @@ class Handler(BaseHTTPRequestHandler):
                         if run.get('owner', 'owner') == self.user:
                             run['hidden'] = True
                     save_runs(runs)
-                self.send_response(303)
-                self.send_header('Location', '/#activity')
-                self.end_headers()
+                self.redirect('/#activity')
                 return
             if self.path == '/delete':
                 relative = form.get('path', [''])[0]
@@ -736,22 +774,20 @@ class Handler(BaseHTTPRequestHandler):
                     if run.get('submissionId') == submission_id:
                         run.update(name=name, status='submitted')
                 save_runs(runs)
-            self.send_response(303)
-            self.send_header('Location', '/')
-            self.end_headers()
+            self.redirect('/')
         except urllib.error.HTTPError as error:
             if self.path.startswith(('/profile/', '/spotify/')) or (self.path == '/submit' and os.environ.get('SPOTIFY_CLIENT_ID') and not submission_id):
-                self.send(page(render_html('service-error')), status=502)
+                self.action_error('De gekoppelde dienst heeft het verzoek geweigerd. Controleer je profiel.', 502)
                 return
             self.log_error('n8n webhook returned HTTP %d', error.code)
             message = 'n8n heeft de webhook-inloggegevens geweigerd (403); controleer N8N_WEBHOOK_TOKEN' if error.code == 403 else f'De n8n-webhook gaf HTTP {error.code} terug; controleer N8N_WEBHOOK_URL'
-            self.send(page(render_html('submit-error', details=html.escape(message))), status=502)
+            self.action_error(message, 502)
         except (ValueError, urllib.error.URLError, TimeoutError) as error:
             message = 'Verbinding verbroken. Controleer je recente imports voordat je de muzieklink opnieuw indient.' if isinstance(error, (urllib.error.URLError, TimeoutError)) else str(error)
-            self.send(page(render_html('error-page', message=html.escape(message))), status=400)
+            self.action_error(message)
         except OSError as error:
             self.log_error('file operation failed: %s', error)
-            self.send(page(render_html('delete-error')), status=500)
+            self.action_error('De bestandsactie kon niet worden uitgevoerd.', 500)
 
     def cleanup(self):
         deleted = 0
@@ -807,7 +843,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.auth():
             return
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path in ('/ui.css', '/ui.js', '/profile.js', '/theme.js'):
+        if parsed.path.startswith('/api/'):
+            self.native_api(parsed)
+        elif parsed.path in ('/ui.css', '/ui.js', '/profile.js', '/theme.js'):
             asset = Path(__file__).with_name(parsed.path[1:])
             kind = 'text/css' if asset.suffix == '.css' else 'text/javascript'
             self.send(asset.read_bytes(), kind=kind + '; charset=utf-8')
@@ -829,6 +867,47 @@ class Handler(BaseHTTPRequestHandler):
             self.dashboard()
         else:
             self.send_error(404)
+
+    def native_api(self, parsed):
+        try:
+            query = urllib.parse.parse_qs(parsed.query)
+            if parsed.path == '/api/library':
+                offset = int(query.get('offset', ['0'])[0])
+                limit = int(query.get('limit', ['200'])[0])
+                if offset < 0 or not 1 <= limit <= 500:
+                    raise ValueError('Ongeldige paginering')
+                metadata = {}
+                for run in read_runs():
+                    if run.get('owner', 'owner') != self.user:
+                        continue
+                    for key, tagging in (run.get('tagging') or {}).items():
+                        filename = tagging.get('filename')
+                        if not filename:
+                            continue
+                        try:
+                            relative = str((ROOT / filename).relative_to(self.download_root()))
+                        except ValueError:
+                            continue
+                        metadata[relative] = (run.get('spotifyMetadata') or {}).get(key.split(':')[0], {})
+                result = library_json(self.download_root(), query.get('folder', [''])[0], offset, limit, metadata)
+            elif parsed.path == '/api/status':
+                transfers, error = self.transfers()
+                # ponytail: poll only while the native app is active; retain the web SSE unchanged.
+                result = {'runs': [run_view(run, transfers) for run in self.runs()[:100]],
+                          'transfers': transfers, 'error': error}
+            elif parsed.path == '/api/profile':
+                settings = profiles.load(self.user)
+                result = {'username': self.username,
+                          'spotifyName': (settings.get('spotify') or {}).get('name'),
+                          'telegramName': (settings.get('telegram') or {}).get('name'),
+                          'telegramChat': (settings.get('telegram') or {}).get('chat')}
+            else:
+                self.send(b'{"error":"Endpoint niet gevonden"}', kind='application/json', status=404)
+                return
+            self.send(json.dumps(result).encode(), kind='application/json')
+        except (ValueError, OSError) as error:
+            message = str(error) if isinstance(error, ValueError) else 'Deze map of dienst is niet beschikbaar.'
+            self.send(json.dumps({'error': message}).encode(), kind='application/json', status=400)
 
     def youtube_download(self):
         expected = os.environ.get('N8N_WEBHOOK_TOKEN', '')

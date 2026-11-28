@@ -10,3 +10,6 @@ before.json
 *-before-*.json
 slskd live.json
 n8n-backups/
+native/build/
+*.xcuserstate
+xcuserdata/
