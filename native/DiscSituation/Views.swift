@@ -40,6 +40,12 @@ struct RootView: View {
             }
         }
         .task { if !store.credentials.password.isEmpty { await store.connect() } }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: .init("openDownloads"))) { _ in
+            store.destination = .downloads
+            if store.profile != nil { PushNotifications.current?.opensDownloads = false }
+        }
+        #endif
         .task(id: "\(phase)-\(store.profile?.username ?? "")") {
             guard phase == .active, store.profile != nil else { return }
             while !Task.isCancelled {

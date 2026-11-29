@@ -61,7 +61,24 @@ De website inclusief native API- en albumcover-updates is met toestemming gedepl
 
 ## Backend eerst bijwerken
 
-Deploy de gewijzigde `app.py` via de bestaande deploymentprocedure. Geen nieuwe dienst, dependency, volume of omgevingsvariabele nodig. De native app verwacht:
+### iOS-pushmeldingen
+
+iOS-imports versturen `notificationChannel=ios` en, na toestemming, een installatie-ID. De backend onderdrukt alle `/workflow-notify`-Telegramberichten voor die imports, ook wanneer meldingen geweigerd zijn. Website- en Mac-imports behouden de bestaande Telegramroute. De iPhone toont geen Telegraminstellingen meer.
+
+De app registreert een APNs-token via de geauthenticeerde `/api/push/register`; `/api/push/unregister` trekt de registratie in. Registraties staan accountgebonden in de bestaande private SQLite-database. Uitloggen trekt de registratie in vóór de accountgegevens worden verwijderd; bij een netwerkfout blijft de gebruiker ingelogd zodat geen onbereikbare registratie achterblijft. Een notificatie opent Downloads. Er is geen background-polling of lokale notificatie die alleen werkt zolang de app open is.
+
+De server controleert iedere tien seconden iOS-imports met workflowfase `final`, inclusief directe YouTube-/SoundCloud-downloads. Een APNs-acceptatie wordt opgeslagen bij de import; tijdelijke fouten worden na een minuut opnieuw geprobeerd. De melding vermeldt hoeveel nummers beschikbaar zijn en claimt dus geen volledige download bij gedeeltelijk mislukte imports. APNs kan meldingen vertragen of niet afleveren; serveracceptatie is geen bewijs van ontvangst op de telefoon.
+
+Voor ingebruikname zijn nodig:
+
+- Een APNs `.p8`-sleutel van het Apple-team voor bundle-ID `dance.reinout.discsituation` (Push Notifications ingeschakeld).
+- Railway-variabelen `APNS_PRIVATE_KEY` (PEM-inhoud), `APNS_KEY_ID` en `APNS_TEAM_ID=RSBZ44PQAS`. Sleutels nooit committen. Deze variabelen waren bij implementatie nog niet aanwezig.
+- Backenddeploy met `requirements-push.txt` (`httpx[http2]` en `PyJWT[crypto]`) en een nieuwe ondertekende iOS-build/provisioning met `Push.entitlements`. Debug gebruikt APNs sandbox; Release/TestFlight production.
+- Toestemming voor meldingen op de iPhone; de app vraagt dit bij de eerste import. Zonder toestemming blijft importeren mogelijk, zonder Telegramfallback.
+
+Controles: `python3 test_push.py`, `python3 test_native_api.py`, iOS- en macOS-CLI-builds. Echte levering terwijl de app gesloten is moet op een fysieke iPhone met de nieuwe build én ingestelde APNs-sleutel worden gecontroleerd. Een volumewipe wist ook pushregistraties; opnieuw openen/inloggen registreert het toestel weer.
+
+Deploy de gewijzigde `app.py` via de bestaande deploymentprocedure. Geen nieuwe dienst of volume nodig; APNs gebruikt de hierboven genoemde dependencies en variabelen. De native app verwacht:
 
 | Endpoint | Contract |
 | --- | --- |

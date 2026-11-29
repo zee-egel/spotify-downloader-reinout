@@ -10,8 +10,11 @@ RUN apt-get update && apt-get install --no-install-recommends -y python3 python3
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/
 WORKDIR /opt/playlist-desk
+COPY requirements-push.txt ./
+RUN /opt/venv/bin/pip install --no-cache-dir -r requirements-push.txt
 COPY app.py profiles.py views.py ui.css ui.js profile.js theme.js youtube_fallback.py audio_metadata.py download_doctor.py favicon.ico bandje-icon.png ./
 COPY templates ./templates
+COPY push_notifications.py ./
 COPY railway-start.sh ./
 RUN /opt/venv/bin/python -c "from importlib.metadata import version; print(version('yt-dlp'), version('yt-dlp-ejs'))" \
     && node --version && ffprobe -version \

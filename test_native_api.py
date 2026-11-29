@@ -90,10 +90,28 @@ def check():
                 _, status = request('/api/status', 'friend', 'private')
                 assert [r['name'] for r in status['runs']] == ['Private music']
                 assert request('/submit', form={'url': 'invalid'})[1]['error']
+                assert request('/api/push/register', form={'device': 'a' * 32, 'token': 'b' * 64, 'environment': 'production'}, origin=False)[0] == 403
+                assert request('/api/push/register', form={'device': 'a' * 32, 'token': 'invalid', 'environment': 'production'})[0] == 400
+                assert request('/api/push/register', form={'device': 'a' * 32, 'token': 'b' * 64, 'environment': 'production'})[1]['ok']
                 with patch.object(app, 'download_direct'):
-                    code, submitted = request('/submit', form={'url': 'https://youtu.be/dQw4w9WgXcQ'})
+                    code, submitted = request('/submit', form={'url': 'https://youtu.be/dQw4w9WgXcQ', 'notificationChannel': 'ios', 'notificationDevice': 'a' * 32})
                     assert code == 200 and submitted['ok']
                     assert request('/api/status')[1]['runs'][0]['phase'] == 'progress'
+                run = app.read_runs()[0]
+                assert run['notificationChannel'] == 'ios' and run['notificationDevice'] == 'a' * 32
+                with patch.dict(os.environ, N8N_WEBHOOK_TOKEN='callback-secret'), patch.object(app.profiles, 'telegram') as telegram:
+                    payload = json.dumps({'submissionId': run['submissionId'], 'message': 'Queue summary'}).encode()
+                    callback = urllib.request.Request(base + '/workflow-notify', payload, {'X-Playlist-Token': 'callback-secret'})
+                    with urllib.request.urlopen(callback) as response:
+                        assert response.status == 200
+                    telegram.assert_not_called()
+                    saved = app.read_runs()
+                    saved[0].pop('notificationChannel')
+                    app.save_runs(saved)
+                    with urllib.request.urlopen(callback) as response:
+                        assert response.status == 200
+                    assert telegram.call_count == 1
+                assert request('/api/push/unregister', form={'device': 'a' * 32})[1]['ok']
                 with patch.object(app.profiles, 'spotify_start', return_value='https://accounts.spotify.com/authorize?state=test'):
                     assert request('/spotify/connect', form={})[1]['redirect'].startswith('https://accounts.spotify.com/')
                 assert request('/profile/telegram-disconnect', form={}, origin=False)[0] == 403

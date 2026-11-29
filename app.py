@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import profiles
+import push_notifications
 from audio_metadata import spotify_metadata, tag_audio
 from views import render_html, client_templates_json
 
@@ -315,6 +316,37 @@ def metadata_worker():
         except Exception:
             import logging
             logging.exception('Completed-download metadata scan failed')
+        time.sleep(10)
+
+
+def push_completions():
+    # Persist delivery receipts with each run; one Railway replica owns this worker.
+    for run in read_runs():
+        if run.get('notificationChannel') != 'ios' or run.get('pushDelivered') or time.time() < run.get('pushRetryAt', 0):
+            continue
+        if (run.get('workflow') or {}).get('phase') != 'final':
+            continue
+        delivered = False
+        try:
+            delivered = push_notifications.send_completion(run, run_view(run, []))
+        except Exception:
+            import logging
+            logging.exception('iOS completion notification failed')
+        with STATE_LOCK:
+            current = read_runs()
+            match = next((item for item in current if item.get('submissionId') == run['submissionId']), None)
+            if match:
+                match.update(pushDelivered=delivered, pushRetryAt=time.time() + 60)
+                save_runs(current)
+
+
+def push_worker():
+    while True:
+        try:
+            push_completions()
+        except Exception:
+            import logging
+            logging.exception('iOS notification scan failed')
         time.sleep(10)
 
 
@@ -618,6 +650,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not run:
                     self.send_error(404)
                     return
+                if run.get('notificationChannel') == 'ios':
+                    self.send(b'{}', kind='application/json')
+                    return
                 owner = run.get('owner', 'owner')
                 settings = profiles.load(owner).get('telegram') or {}
                 digest = hashlib.sha256(message.encode()).hexdigest()
@@ -676,7 +711,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self.auth():
             return
-        if self.path not in ('/submit', '/clear-history', '/delete', '/cleanup', '/spotify/connect', '/spotify/disconnect', '/profile/telegram', '/profile/telegram-test', '/profile/telegram-disconnect'):
+        if self.path not in ('/submit', '/api/push/register', '/api/push/unregister', '/clear-history', '/delete', '/cleanup', '/spotify/connect', '/spotify/disconnect', '/profile/telegram', '/profile/telegram-test', '/profile/telegram-disconnect'):
             self.send_error(404)
             return
         origin = self.headers.get('Origin')
@@ -693,6 +728,14 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 <= length <= 4096:
                 raise ValueError('Invoer te groot')
             form = urllib.parse.parse_qs(self.rfile.read(length).decode())
+            if self.path in ('/api/push/register', '/api/push/unregister'):
+                ident = form.get('device', [''])[0]
+                if self.path.endswith('/unregister'):
+                    push_notifications.unregister(self.user, ident)
+                else:
+                    push_notifications.register(self.user, ident, form.get('token', [''])[0], form.get('environment', [''])[0])
+                self.send(b'{"ok":true,"redirect":""}', kind='application/json')
+                return
             if self.path.startswith(('/profile/', '/spotify/')):
                 self.profile_action(form)
                 return
@@ -728,12 +771,17 @@ class Handler(BaseHTTPRequestHandler):
             if not link and not source:
                 raise ValueError('Vul een Spotify-track, -album of -playlist, YouTube-video of SoundCloud-tracklink in')
             submission_id = uuid.uuid4().hex
+            notification = {}
+            if form.get('notificationChannel', [''])[0] == 'ios':
+                notification = {'notificationChannel': 'ios'}
+                if form.get('notificationDevice', [''])[0]:
+                    notification['notificationDevice'] = push_notifications.device_id(form['notificationDevice'][0])
             if source:
                 with STATE_LOCK:
                     runs = read_runs()
                     runs.insert(0, {'id': submission_id, 'submissionId': submission_id, 'name': url,
                         'url': url, 'submitted': datetime.now(timezone.utc).isoformat(), 'status': 'downloading',
-                        'owner': self.user, 'source': source, 'workflow': {'phase': 'progress', 'totalSpotifyTracks': 1,
+                        **notification, 'owner': self.user, 'source': source, 'workflow': {'phase': 'progress', 'totalSpotifyTracks': 1,
                         'tracks': [{'title': url, 'artist': '', 'status': 'downloading'}]}})
                     save_runs(runs)
                 threading.Thread(target=download_direct, args=(submission_id, url, source, self.user), daemon=True).start()
@@ -759,7 +807,7 @@ class Handler(BaseHTTPRequestHandler):
                     and time.time() - datetime.fromisoformat(run.get('updated') or run['submitted']).timestamp() < 300
                     for run in runs):
                     raise ValueError('Er wordt al een andere muzieklink uitgelezen. Probeer het opnieuw zodra die in de wachtrij staat.')
-                runs.insert(0, {'id': ident, 'kind': kind, 'submissionId': submission_id, 'name': 'Spotify-' + kind + ' ' + ident, 'url': url, 'submitted': datetime.now(timezone.utc).isoformat(), 'status': 'submitting', 'owner': self.user, 'spotifyMetadata': spotify_metadata(items)})
+                runs.insert(0, {**notification, 'id': ident, 'kind': kind, 'submissionId': submission_id, 'name': 'Spotify-' + kind + ' ' + ident, 'url': url, 'submitted': datetime.now(timezone.utc).isoformat(), 'status': 'submitting', 'owner': self.user, 'spotifyMetadata': spotify_metadata(items)})
                 save_runs(runs)
             req = urllib.request.Request(webhook, json.dumps({'url': url, 'playlistId': ident, 'submissionId': submission_id, 'profileId': self.user, 'downloadDirectory': '' if self.user == 'owner' else 'profiles/' + self.user, 'playlist': playlist, 'playlistItems': items}).encode(), headers)
             try:
@@ -1200,4 +1248,5 @@ if __name__ == '__main__':
     assert playlist_id('https://evil.example/playlist/37i9dQZF1DXcBWIGoYBM5M') is None
     ROOT.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=metadata_worker, daemon=True, name='audio-metadata').start()
+    threading.Thread(target=push_worker, daemon=True, name='ios-push').start()
     ThreadingHTTPServer(('0.0.0.0', PORT), Handler).serve_forever()

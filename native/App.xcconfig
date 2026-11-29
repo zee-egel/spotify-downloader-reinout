@@ -15,6 +15,9 @@ INFOPLIST_KEY_UILaunchScreen_Generation = YES
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 CODE_SIGN_STYLE = Automatic
+CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*] = DiscSituation/Push.entitlements
+APNS_ENVIRONMENT = development
+APNS_ENVIRONMENT[config=Release] = production
 ENABLE_APP_SANDBOX = YES
 ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES
 ENABLE_USER_SELECTED_FILES = readwrite

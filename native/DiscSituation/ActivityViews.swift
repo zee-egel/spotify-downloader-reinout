@@ -254,7 +254,14 @@ struct ImportView: View {
         Task {
             defer { busy = false }
             do {
-                let _ = try await store.action("submit", form: [.init(name: "url", value: submittedLink)])
+                var form: [URLQueryItem] = [.init(name: "url", value: submittedLink)]
+                #if os(iOS)
+                form.append(.init(name: "notificationChannel", value: "ios"))
+                if let device = try await PushNotifications.current?.prepare(store.credentials, askPermission: true) {
+                    form.append(.init(name: "notificationDevice", value: device))
+                }
+                #endif
+                let _ = try await store.action("submit", form: form)
                 link = ""; message = "Import gestart."
                 await store.refresh()
             } catch { self.error = error.localizedDescription + " Controleer Downloads voordat je opnieuw importeert." }
@@ -301,6 +308,7 @@ struct AccountView: View {
                     Button("Spotify ontkoppelen", role: .destructive) { perform("spotify/disconnect") }.disabled(busy)
                 }
             }
+            #if os(macOS)
             Section("Telegram") {
                 Text(store.profile?.telegramName.map { "Verbonden met @\($0)" } ?? "Niet verbonden")
                 SecureField("Bottoken (leeg = huidig token behouden)", text: $token)
@@ -319,6 +327,7 @@ struct AccountView: View {
                     Button("Telegram ontkoppelen", role: .destructive) { perform("profile/telegram-disconnect") }.disabled(busy)
                 }
             }
+            #endif
             Section {
                 Button("Account vernieuwen") { Task { await refresh() } }.disabled(busy)
                 if busy { ProgressView() }
@@ -337,7 +346,7 @@ struct AccountView: View {
         .refreshable { await refresh() }
         .task { await refresh() }
         .confirmationDialog("Uitloggen bij Bandje?", isPresented: $logoutConfirmation, titleVisibility: .visible) {
-            Button("Uitloggen", role: .destructive) { store.logout() }
+            Button("Uitloggen", role: .destructive) { Task { await store.logout() } }
             Button("Annuleren", role: .cancel) {}
         } message: {
             Text("Je muziek blijft bewaard.")
